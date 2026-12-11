@@ -177,8 +177,9 @@ Like rota: Rust 2024 pinned in `mise.toml`, hk running rustfmt and clippy on com
 this Mac; without it, stet installs unsigned with a warning), and copies it to
 `~/.local/bin/stet` through a rename.
 
-A release is a version bump in `Cargo.toml` and a matching `v*` tag. The release workflow
-tests, builds for `aarch64-apple-darwin` and `x86_64-unknown-linux-musl`, and attaches both
-to a GitHub release, where mise's `github:` backend finds them. Then `stet sync` with the
-new stet moves each repo's pin. Inside a repo, its pin comes before `~/.local/bin` on PATH,
-so try an unreleased build there by its path.
+A release is a version bump in `Cargo.toml` and a matching `v*` tag, which
+`mise run release` pushes from origin/main's tip before it waits for the run. The release
+workflow tests, builds for `aarch64-apple-darwin` and `x86_64-unknown-linux-musl`, and
+attaches both to a GitHub release, where mise's `github:` backend finds them. Then
+`stet sync` with the new stet moves each repo's pin. Inside a repo, its pin comes before
+`~/.local/bin` on PATH, so try an unreleased build there by its path.

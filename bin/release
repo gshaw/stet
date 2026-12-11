@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+fail() {
+  echo "release: $*" >&2
+  exit 1
+}
+
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+[ -n "$version" ] || fail "no version in Cargo.toml"
+tag="v$version"
+
+[ -z "$(git status --porcelain)" ] || fail "the tree has uncommitted changes"
+
+head=$(git rev-parse HEAD)
+main=$(git ls-remote origin refs/heads/main | cut -f1)
+[ -n "$main" ] || fail "origin has no main"
+
+tagged=$(git ls-remote origin "refs/tags/$tag^{}" | cut -f1)
+[ -n "$tagged" ] || tagged=$(git ls-remote origin "refs/tags/$tag" | cut -f1)
+
+if [ -n "$tagged" ] && [ "$tagged" != "$head" ]; then
+  fail "$tag is already on ${tagged:0:7}, not on HEAD ${head:0:7}: bump the version in Cargo.toml"
+fi
+[ "$head" = "$main" ] || fail "HEAD ${head:0:7} isn't origin/main's tip ${main:0:7}: release only tags main"
+
+if [ -n "$tagged" ]; then
+  echo "release: $tag is already on ${head:0:7}, so no push"
+else
+  local_tag=$(git rev-parse -q --verify "refs/tags/$tag^{commit}" || true)
+  if [ -n "$local_tag" ] && [ "$local_tag" != "$head" ]; then
+    fail "a local $tag is on ${local_tag:0:7} and isn't on origin: delete it with git tag -d $tag"
+  fi
+  [ -n "$local_tag" ] || git tag "$tag" "$head"
+  git push --quiet origin "refs/tags/$tag"
+  echo "release: pushed $tag at ${head:0:7}"
+fi
+
+start=$SECONDS
+run=""
+while [ -z "$run" ]; do
+  run=$(gh run list --workflow release.yml --branch "$tag" --commit "$head" --event push \
+    --limit 1 --json databaseId,url --jq '.[0] // empty | "\(.databaseId) \(.url)"')
+  [ -n "$run" ] && break
+  [ $((SECONDS - start)) -lt 120 ] || fail "no release.yml run for $tag after 2 min"
+  sleep 5
+done
+read -r id url <<<"$run"
+echo "release: waiting for $url"
+
+# The deploy skill stops the task at 30 min; failing first leaves a plain message.
+last=""
+while :; do
+  status=$(gh run view "$id" --json status --jq .status)
+  [ "$status" = "$last" ] || echo "release: $status"
+  last=$status
+  [ "$status" != completed ] || break
+  [ $((SECONDS - start)) -lt 1500 ] || fail "the release run is still $status after 25 min: $url"
+  sleep 15
+done
+
+conclusion=$(gh run view "$id" --json conclusion --jq .conclusion)
+if [ "$conclusion" != success ]; then
+  fail "the release run ended $conclusion: $url (a flake? gh run rerun $id --failed)"
+fi
+echo "release: released $tag: $(gh release view "$tag" --json url --jq .url)"
