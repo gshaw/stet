@@ -48,7 +48,8 @@ in [Docs/design.md](Docs/design.md), and why in [Docs/decisions.md](Docs/decisio
 Every repo stet looks after, knowledge or code, has a generated `hk.pkl`: before each
 commit, [hk](https://hk.jdx.dev) runs `stet check --check-only`, check-only and without a
 stash. A knowledge repo checks the whole repo, since the hook is its only check; a code
-repo checks only the staged files (`--files`) and leaves the rest to CI. A code repo adds its own steps
+repo checks only the staged files (`--files`; none, as when only images are staged,
+passes) and leaves the rest to CI. A code repo adds its own steps
 (rustfmt, SwiftLint) below the marker line at the end. Turn hk on once per Mac:
 
 ```sh

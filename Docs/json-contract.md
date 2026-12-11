@@ -100,6 +100,10 @@ repo in `~/.config/stet/config.toml`.
   - any tool: `run`, when it wouldn't start or failed in a way stet couldn't read
 - `severity`: `error` or `warning`. Only `undated-now` is a warning.
 
+`--files` with no files after it, as hk passes when a commit stages only images, checks
+nothing: the repo with no tools and no findings, `ok` true, exit 0. Without `--files`,
+`check` reads the whole repo.
+
 ## `stet sync --json`
 
 ```json

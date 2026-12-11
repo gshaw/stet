@@ -100,9 +100,10 @@ struct CheckArgs {
     #[arg(long)]
     warnings: bool,
     /// Report findings only in these files, as the pre-commit hook does with the staged
-    /// ones. The tools still read the whole repo; findings elsewhere are dropped.
-    #[arg(long, value_name = "FILE", num_args = 1.., conflicts_with = "all")]
-    files: Vec<PathBuf>,
+    /// ones. The tools still read the whole repo; findings elsewhere are dropped. With no
+    /// files after it, nothing is checked: hk passes none when a commit stages only images.
+    #[arg(long, value_name = "FILE", num_args = 0.., conflicts_with = "all")]
+    files: Option<Vec<PathBuf>>,
 }
 
 #[derive(Debug, clap::Args)]
@@ -263,11 +264,11 @@ fn check_command(env: &Env, args: CheckArgs) -> Result<u8> {
         siblings: env.get("CI").is_none(),
     };
     let repos = repos(env, &args.repos)?;
-    if !args.files.is_empty() {
+    if let Some(files) = &args.files {
         let [repo] = repos.as_slice() else {
             return Err(miette!("--files works on one repo at a time"));
         };
-        options.only = Some(check::relative(&repo.root, &args.files)?);
+        options.only = Some(check::relative(&repo.root, files)?);
     }
     let mut report = CheckReport {
         schema: SCHEMA,

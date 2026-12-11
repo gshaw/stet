@@ -26,6 +26,19 @@ ship ends with a real release.
 - **Not a break of "stet never uses git".** That rule is about the `stet` binary; this is
   a repo task, like `publish`.
 
+## 2026-12-10 · `--files` with no files checks nothing
+
+`stet check --files` with nothing after it exits 0 and checks nothing; with no `--files`
+it still checks the whole repo. hk drops binary files from a step's file list, so a
+commit in a code repo that staged only PNG screenshots ran
+`stet check --check-only --files` with no files, and clap failed it ("a value is
+required for '--files <FILE>...'"). Found in Tides on 2026-12-10 with stet 0.2.1 and
+hk 2.12.0.
+
+Gerry's call: fix it in stet, so every repo gets it with the next pin and no template
+change. A glob on the generated hk step, so hk skips it when nothing matches, would need
+a template change and a sync of every repo.
+
 ## 2026-11-21 · A knowledge repo's hook checks the whole repo
 
 The hook in a knowledge repo runs `stet check --check-only` with no `--files`; code repos
