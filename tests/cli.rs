@@ -381,6 +381,20 @@ fn check_files_keeps_only_their_findings() {
     assert!(out.stderr.contains("isn't in"), "{}", out.stderr);
 }
 
+/// hk passes no files when a commit stages only binary ones, like PNG screenshots.
+#[test]
+fn check_with_no_files_checks_nothing() {
+    let home = Home::new();
+    let out = home.stet(&["check", "--json", "--check-only", "--files"]);
+    assert_eq!(out.status, 0, "{}{}", out.stdout, out.stderr);
+    let report = out.json();
+    assert_eq!(report["ok"], true);
+    assert!(rules(&report).is_empty(), "{:?}", rules(&report));
+    assert!(home.calls().is_empty(), "{:?}", home.calls());
+    let out = home.stet(&["check", "--json", "--check-only"]);
+    assert_eq!(out.status, 1, "{}", out.stdout);
+}
+
 #[test]
 fn sync_keeps_the_repo_hk_steps() {
     let home = Home::new();

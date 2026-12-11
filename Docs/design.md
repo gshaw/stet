@@ -72,7 +72,9 @@ fix is usually a word or a format, and whoever commits next makes it. It takes a
 In a code repo hk passes the staged files, and the step runs
 `stet check --check-only --files <them>`. The tools and rules still read the whole repo;
 `--files` drops every finding outside the named files. Findings with no file (a tool that
-couldn't run) and `config-sync` always count. CI checks the whole repo there.
+couldn't run) and `config-sync` always count. CI checks the whole repo there. hk drops
+binary files from the list, so a commit that stages only images runs `--files` with no
+files; that checks nothing and passes. `--files` left out still means the whole repo.
 
 stet never runs git, so hk picks the files. The hook is check-only and sets
 `stash = "none"`: several agent sessions share one working tree, and stashing would move
