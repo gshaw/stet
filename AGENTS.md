@@ -40,6 +40,14 @@ there, dated, newest first. The idea's history before the repo is in Workshop at
   `stet check --all --rules-only` and look at every hit: fix what's really broken in the
   content, make a noisy rule a warning, never mass-edit prose to satisfy it.
 
+## Releasing
+
+Bunter deploys with `mise run release`. It tags `v<version>` from `Cargo.toml` at
+origin/main's tip, pushes the tag, and waits for `release.yml`'s run, so bump `version`
+in the PR that ships. It refuses a dirty tree, any other commit, and a version already
+tagged on another commit; run again, it skips the push and reports the run. It's a repo
+task in `bin/release`: the `stet` binary still never uses git.
+
 ## Style
 
 - Rust 2024, pinned in `mise.toml`. clap derive, serde, miette, pulldown-cmark, the

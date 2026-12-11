@@ -102,6 +102,7 @@ prints the new file's path and never commits, pushes or deploys: Gerry reads it 
 snapshots. stet checks its own docs and spelling: the hook runs the released stet pinned in
 `mise.toml`, then rustfmt and clippy, on the staged files. CI runs those on the whole repo,
 plus the tests. To release, bump `version` in
-`Cargo.toml`, merge, and push a matching tag (`v0.2.0`): the release workflow builds the
-Mac and Linux binaries and attaches them to a GitHub release. Agents working on this repo start with
+`Cargo.toml` and merge, then run `mise run release` from main: it pushes the matching tag
+(`v0.2.0`) and waits while the release workflow builds the Mac and Linux binaries and
+attaches them to a GitHub release. Agents working on this repo start with
 [AGENTS.md](AGENTS.md).

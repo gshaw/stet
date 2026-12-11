@@ -5,6 +5,27 @@ decisions here. [design.md](design.md) describes how stet works now. The idea's 
 before the repo is the Workshop note
 [`Ideas/2026/stet.md`](https://github.com/gshaw/Workshop/blob/main/Ideas/2026/stet.md).
 
+## 2026-12-10 · `mise run release` tags and releases stet
+
+Bunter's ship and deploy skills run the task a repo's AGENTS.md names in "Bunter deploys
+with `mise run <task>`". stet had none, so `to ship stet 20` stopped before merging. stet
+ships by a `v*` tag, which Gerry pushed by hand up to v0.2.2, and `mise run publish` only
+installs on this Mac. Gerry's call: a `release` task, named in that line, so every stet
+ship ends with a real release.
+
+- **Only origin/main's tip, from a clean tree.** `bin/release` tags `v<version>` from
+  `Cargo.toml`, pushes the tag, and waits for `release.yml`'s run, exiting with its
+  result. It reads origin with `git ls-remote`, so it needs no branch and no fetch, and
+  it runs as the deploy skill runs it: a detached worktree, stdin closed.
+- **Safe to run again,** since the deploy skill retries a temporary failure once. A tag
+  already at HEAD skips the push and waits for, or reports, its run. A tag of that version
+  on another commit fails: the version wasn't bumped. It never bumps the version itself;
+  that goes in the PR that ships.
+- **It gives up after 25 minutes,** before the deploy skill's 30-minute cap, so the log
+  ends with the run's URL and not a kill. v0.2.2's run took 3 minutes.
+- **Not a break of "stet never uses git".** That rule is about the `stet` binary; this is
+  a repo task, like `publish`.
+
 ## 2026-11-21 · A knowledge repo's hook checks the whole repo
 
 The hook in a knowledge repo runs `stet check --check-only` with no `--files`; code repos

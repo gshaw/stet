@@ -58,3 +58,7 @@ run = [
   { task = "sign" },
   { task = "install" },
 ]
+
+[tasks.release]
+description = "Tag v<Cargo.toml version> at origin/main's tip, push it, and wait for the release run"
+run = "bin/release"

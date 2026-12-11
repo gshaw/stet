@@ -13,6 +13,8 @@ words:
   - serde
   - strftime
   - TASKLISTS # pulldown-cmark's Options::ENABLE_TASKLISTS
+  # Shell
+  - pipefail # bin/release
   # Tools and services stet runs or compares
   - codesign
   - healthchecks
