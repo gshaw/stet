@@ -117,17 +117,13 @@ impl Tools {
     fn install(&self, tool: &NodeTool) -> Result<PathBuf, String> {
         let key = format!("{NODE}\n{}\n{}", tool.package_json, tool.package_lock);
         let base = self.cache.join("node");
-        let dir = base.join(format!("{}-{:08x}", tool.name, fnv(key.as_bytes())));
+        let folder = format!("{}-{:08x}", tool.name, fnv(key.as_bytes()));
+        let dir = base.join(&folder);
         let bin = |dir: &Path| dir.join("node_modules/.bin").join(tool.name);
         if bin(&dir).exists() {
             return Ok(bin(&dir));
         }
-        let tmp = base.join(format!(
-            ".{}-{:08x}.{}",
-            tool.name,
-            fnv(key.as_bytes()),
-            std::process::id()
-        ));
+        let tmp = base.join(format!(".{folder}.{}", std::process::id()));
         let fail = |e: std::io::Error| format!("can't install {}: {e}", tool.name);
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).map_err(fail)?;
@@ -137,7 +133,13 @@ impl Tools {
             let out = self
                 .node("npm".as_ref())
                 .map_err(|e| format!("can't install {}: {e}", tool.name))?
-                .args(["ci", "--ignore-scripts", "--no-audit", "--no-fund"])
+                .args([
+                    "ci",
+                    "--ignore-scripts",
+                    "--bin-links",
+                    "--no-audit",
+                    "--no-fund",
+                ])
                 .current_dir(&tmp)
                 .output()
                 .map_err(fail)?;
@@ -150,6 +152,9 @@ impl Tools {
                     out.status.code().unwrap_or(-1),
                     tail(&text)
                 ));
+            }
+            if !bin(&tmp).exists() {
+                return Err(format!("npm ci for {} made no bin", tool.name));
             }
             match std::fs::rename(&tmp, &dir) {
                 Ok(()) => Ok(()),
