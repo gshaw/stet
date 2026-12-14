@@ -1,13 +1,14 @@
 //! Runs Prettier, cspell and markdownlint-cli2 in a repo and turns their output into
-//! findings. They run through `mise exec` at the versions in `generate.rs`, whatever the
-//! repo pins, so mise installs each version once and every repo shares it. They run one
-//! after another: Prettier writes files the other two read. Their configs are written to
-//! stet's cache (`STET_CACHE_DIR`, else `$XDG_CACHE_HOME/stet` or `~/.cache/stet`) on every
-//! run, never into the repo.
+//! findings. Each is installed with `npm ci` from the lockfile `generate.rs` embeds, into
+//! stet's cache (`STET_CACHE_DIR`, else `$XDG_CACHE_HOME/stet` or `~/.cache/stet`), and
+//! runs on mise's Node at stet's version, whatever the repo pins. They run one after
+//! another: Prettier writes files the other two read. Their configs are written to the
+//! cache on every run, never into the repo.
 //!
 //! `STET_PRETTIER`, `STET_CSPELL`, `STET_MARKDOWNLINT` and `STET_MISE` name a program to
 //! run instead, so tests use stand-ins and never need Node.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
@@ -17,7 +18,7 @@ use regex::Regex;
 use crate::config::Repo;
 use crate::contract::{Finding, Severity, ToolRun};
 use crate::env::Env;
-use crate::generate::{self, CSPELL, MARKDOWNLINT, NODE, PRETTIER};
+use crate::generate::{self, NODE, NodeTool};
 
 pub struct Tools {
     env: Env,
@@ -78,23 +79,86 @@ impl Tools {
         self.mise.as_deref()
     }
 
-    /// The command for a Node tool: the override if set, else
-    /// `mise exec node@… npm:<package>@… -- <name>` at stet's versions.
-    fn command(&self, name: &str, override_key: &str) -> Option<Command> {
-        let mut command = match self.env.get(override_key) {
-            Some(program) => Command::new(program),
-            None => {
-                let mut c = Command::new(self.mise.as_ref()?);
-                c.arg("exec").arg(format!("node@{NODE}"));
-                if let Some(version) = version_of(name) {
-                    c.arg(format!("npm:{name}@{version}"));
-                }
-                c.args(["--", name]);
-                c
+    /// `mise exec node@… -- <program>` at stet's Node.
+    fn node(&self, program: &OsStr) -> Result<Command, String> {
+        let mise = self
+            .mise
+            .as_ref()
+            .ok_or("mise isn't installed; stet runs Node through it")?;
+        let mut c = Command::new(mise);
+        c.arg("exec")
+            .arg(format!("node@{NODE}"))
+            .arg("--")
+            .arg(program)
+            .env_clear()
+            .envs(self.env.vars());
+        Ok(c)
+    }
+
+    /// The command for a tool: the override if set, else its bin from its locked install,
+    /// on stet's Node.
+    fn command(&self, name: &str, override_key: &str) -> Result<Command, String> {
+        if let Some(program) = self.env.get(override_key) {
+            let mut c = Command::new(program);
+            c.env_clear().envs(self.env.vars());
+            return Ok(c);
+        }
+        match generate::node_tool(name) {
+            Some(tool) => self.node(self.install(tool)?.as_os_str()),
+            None => self.node(name.as_ref()),
+        }
+    }
+
+    /// Installs a tool from its lockfile, once, into `node/<name>-<hash of the lock>/` in
+    /// the cache, and returns its bin. `npm ci` checks every package against the lock's
+    /// integrity hash and runs no install scripts. It installs into a temp folder that is
+    /// renamed into place, so a hook and a full check installing at once never see half a
+    /// tree, and the one that loses the race uses the winner's.
+    fn install(&self, tool: &NodeTool) -> Result<PathBuf, String> {
+        let key = format!("{NODE}\n{}\n{}", tool.package_json, tool.package_lock);
+        let base = self.cache.join("node");
+        let dir = base.join(format!("{}-{:08x}", tool.name, fnv(key.as_bytes())));
+        let bin = |dir: &Path| dir.join("node_modules/.bin").join(tool.name);
+        if bin(&dir).exists() {
+            return Ok(bin(&dir));
+        }
+        let tmp = base.join(format!(
+            ".{}-{:08x}.{}",
+            tool.name,
+            fnv(key.as_bytes()),
+            std::process::id()
+        ));
+        let fail = |e: std::io::Error| format!("can't install {}: {e}", tool.name);
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).map_err(fail)?;
+        let result = (|| {
+            std::fs::write(tmp.join("package.json"), tool.package_json).map_err(fail)?;
+            std::fs::write(tmp.join("package-lock.json"), tool.package_lock).map_err(fail)?;
+            let out = self
+                .node("npm".as_ref())
+                .map_err(|e| format!("can't install {}: {e}", tool.name))?
+                .args(["ci", "--ignore-scripts", "--no-audit", "--no-fund"])
+                .current_dir(&tmp)
+                .output()
+                .map_err(fail)?;
+            if !out.status.success() {
+                let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+                text.push_str(&String::from_utf8_lossy(&out.stderr));
+                return Err(format!(
+                    "npm ci for {} exited {}: {}",
+                    tool.name,
+                    out.status.code().unwrap_or(-1),
+                    tail(&text)
+                ));
             }
-        };
-        command.env_clear().envs(self.env.vars());
-        Some(command)
+            match std::fs::rename(&tmp, &dir) {
+                Ok(()) => Ok(()),
+                Err(_) if bin(&dir).exists() => Ok(()),
+                Err(e) => Err(fail(e)),
+            }
+        })();
+        let _ = std::fs::remove_dir_all(&tmp);
+        result.map(|()| bin(&dir))
     }
 
     fn run<S: AsRef<std::ffi::OsStr>>(
@@ -106,7 +170,7 @@ impl Tools {
     ) -> Result<Output, String> {
         let mut command = self
             .command(name, key)
-            .ok_or_else(|| format!("can't run {name}: mise isn't installed"))?;
+            .map_err(|e| format!("can't run {name}: {e}"))?;
         let output = command
             .args(args)
             .current_dir(root)
@@ -363,26 +427,20 @@ fn finding(
 
 /// A failure the parser didn't recognise: the exit code and the output's last lines.
 fn tool_failed(tool: &str, code: i32, text: &str) -> Finding {
-    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-    let tail = lines[lines.len().saturating_sub(5)..].join(" / ");
     finding(
         None,
         None,
         None,
         tool,
         "run",
-        format!("exited {code}: {tail}"),
+        format!("exited {code}: {}", tail(text)),
     )
 }
 
-/// The npm package version stet pins for a tool; `None` for Node itself.
-fn version_of(name: &str) -> Option<&'static str> {
-    match name {
-        "prettier" => Some(PRETTIER),
-        "cspell" => Some(CSPELL),
-        "markdownlint-cli2" => Some(MARKDOWNLINT),
-        _ => None,
-    }
+/// The output's last five lines that aren't blank, on one line.
+fn tail(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines[lines.len().saturating_sub(5)..].join(" / ")
 }
 
 /// FNV-1a: a hash that stays the same across Rust versions, for cache folder names.

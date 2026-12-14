@@ -355,6 +355,30 @@ fn check_only_never_writes() {
 }
 
 #[test]
+fn a_tool_installs_from_its_lockfile_then_runs_on_stets_node() {
+    let mut home = Home::new();
+    home.env.retain(|(k, _)| k != "STET_PRETTIER");
+    home.stet(&["sync"]);
+    home.stet(&["check", "--check-only"]);
+    let node = home.root.join("home/.cache/stet/node");
+    let dir = std::fs::read_dir(&node)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .find(|n| n.starts_with("prettier-"))
+        .unwrap();
+    let lock = std::fs::read_to_string(node.join(&dir).join("package-lock.json")).unwrap();
+    assert!(lock.contains("\"node_modules/prettier\""));
+    let bin = node.join(&dir).join("node_modules/.bin/prettier");
+    let calls = home.calls();
+    assert_eq!(
+        calls[0], "mise exec node@24.4.1 -- npm ci --ignore-scripts --no-audit --no-fund",
+        "{calls:?}"
+    );
+    let run = format!("mise exec node@24.4.1 -- {} --check ", bin.display());
+    assert!(calls[1].starts_with(&run), "{calls:?}");
+}
+
+#[test]
 fn check_files_keeps_only_their_findings() {
     let home = Home::new();
     home.write("home/Repo/Notes/untracked.md", "[dead](nowhere.md)\n");

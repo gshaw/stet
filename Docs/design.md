@@ -21,9 +21,12 @@ hk.pkl                   generated: the pre-commit hook
 ```
 
 stet is released on GitHub, and a repo pins it as `"github:gshaw/stet" = "<version>"`, the
-version of the stet that ran `stet sync`. stet pins the tools itself and runs them through
-`mise exec node@… npm:<tool>@…`, so mise installs each version once, in its shared folder,
-for every repo. The tool configs are written to stet's cache (`~/.cache/stet/repos/<repo>-<hash>/`)
+version of the stet that ran `stet sync`. stet pins the tools itself, every dependency
+included: `node/<tool>/` holds a `package.json` and `package-lock.json` for each, built into
+the binary. The first run installs a tool with `npm ci --ignore-scripts` on mise's
+`node@…` into `~/.cache/stet/node/<tool>-<hash of the lock>/`, through a temp folder and a
+rename, and every repo runs that copy's bin. A dependency changes only when a stet release
+changes its lock, so the change shows as a diff in the PR. The tool configs are written to stet's cache (`~/.cache/stet/repos/<repo>-<hash>/`)
 on every run and passed with `-c` or `--config`; Prettier's one setting and every ignore
 go on the command line. CI installs stet with mise and runs `stet check --check-only`.
 
@@ -50,7 +53,7 @@ Its task runs the stet the repo pins. `stet check` does, in order:
 5. **The house rules** (`stet help rules`): frontmatter, links and anchors, dated
    superseded blocks, and a warning for "currently" with no date nearby.
 
-The tools run through `mise exec` at stet's versions, whatever the repo pins.
+The tools run from their locked installs on stet's Node, whatever the repo pins.
 Their output becomes findings: file, line, column, tool, rule, severity, message. Errors
 exit 1; warnings never fail. Human output lists errors and counts warnings, plus how many
 files each tool read, since a green run over zero files checked nothing.
@@ -164,11 +167,12 @@ a person would forget; the decision to publish, the edit and the deploy stay Ger
 <repo>/.stet.toml            the repo's differences
 ~/.local/bin/stet            Gerry's own build (mise run publish)
 ~/.cache/stet/repos/         the tool configs, rewritten on every check; STET_CACHE_DIR
+~/.cache/stet/node/          each tool, installed once from its lock
 ```
 
 The repo list and the publish target come from the config file, never from code, so
 nothing in stet assumes `~/Documents` or `gshaw`. `stet doctor` checks all of it: mise
-and the tools run (through `mise exec`, at stet's versions), the config reads,
+and the tools run (from their locked installs, on stet's Node), the config reads,
 each repo exists and is in sync, and the publish target is there.
 
 ## Building

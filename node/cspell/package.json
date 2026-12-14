@@ -1,0 +1,7 @@
+{
+  "name": "stet-cspell",
+  "private": true,
+  "dependencies": {
+    "cspell": "10.4.0"
+  }
+}

@@ -22,6 +22,7 @@ words:
   - rumdl
   - otpauth # the 2FA seed URL scheme publish refuses
   - iban
+  - fastq # the npm package whose hand publish led to the tool locks
   # Gerry's repos and accounts
   - Arniston
   - gshaw
