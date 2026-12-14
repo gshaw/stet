@@ -50,6 +50,8 @@ impl Tools {
             (None, Some(xdg)) => Path::new(xdg).join("stet"),
             (None, None) => env.home().join(".cache/stet"),
         };
+        // The tools run in the repo's root, so a relative STET_CACHE_DIR would point elsewhere.
+        let cache = std::path::absolute(&cache).unwrap_or(cache);
         Tools {
             env: env.clone(),
             mise,

@@ -389,6 +389,34 @@ fn a_tool_installs_from_its_lockfile_then_runs_on_stets_node() {
 }
 
 #[test]
+fn a_relative_cache_dir_still_runs_the_tools_from_another_folder() {
+    let mut home = Home::new();
+    home.env.retain(|(k, _)| k != "STET_PRETTIER");
+    home.stet(&["sync"]);
+    for (k, v) in &mut home.env {
+        if k == "STET_MISE" {
+            *v = fixtures().join("installer/mise").display().to_string();
+        }
+    }
+    home.env.push(("STET_CACHE_DIR".into(), "cache".into()));
+    home.stet_in(&home.repo().join("Notes"), &["check", "--check-only"]);
+    let bin = home
+        .repo()
+        .join("Notes/cache/node")
+        .read_dir()
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let calls = home.calls();
+    assert!(
+        calls[1].starts_with(&format!("mise exec node@24.4.1 -- {}", bin.display())),
+        "{calls:?}"
+    );
+}
+
+#[test]
 fn an_install_with_no_bin_is_never_kept() {
     let mut home = Home::new();
     home.env.retain(|(k, _)| k != "STET_PRETTIER");
