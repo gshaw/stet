@@ -15,7 +15,7 @@ expression: value
       "url": "diagram.png"
     }
   ],
-  "schema": 1,
+  "schema": 2,
   "slug": "post",
   "source": "[ROOT]/home/Repo/Notes/post.md",
   "target": "[ROOT]/home/site/content/articles/post.md",

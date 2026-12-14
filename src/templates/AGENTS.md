@@ -56,9 +56,8 @@ to rotate the secret, not to quietly redact.
 
 ## Markdown formatting
 
-Run `mise run check` before committing. It runs `stet check`, which formats (Prettier),
-spell-checks (cspell), lints (markdownlint) and applies the house rules. The tool configs
-are generated from `.stet.toml`: change that and run `stet sync`, never the generated
-files. New legitimate words go in `.cspell.yaml`'s `words:`; fix genuine typos instead.
-**Work commits straight to `main`**; CI runs the check-only variant on every push. Prose
-is never rewrapped (`proseWrap: preserve`).
+Run `mise run check` before committing. It runs `stet check`, which formats and lints
+the Markdown (rumdl) and applies the house rules. The generated files come from
+`.stet.toml`: change that and run `stet sync`, never the generated files. **Work commits
+straight to `main`**; CI runs the check-only variant on every push. Prose is never
+rewrapped.

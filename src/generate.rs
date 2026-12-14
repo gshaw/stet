@@ -5,11 +5,6 @@
 //! workflow runs `stet check`. `stet sync` writes those and `stet check` fails when a copy
 //! differs. The tool configs never go into the repo: stet writes them to its cache on every
 //! run and hands them to the tools, so the versions and rules in this file are the ones used.
-//!
-//! `.cspell.yaml` is the repo's own: its words, read by stet and by editors. stet creates
-//! it and never rewrites it, except once to cut an older stet's generated settings out.
-
-use std::path::Path;
 
 use crate::config::{Ignore, Kind, RepoConfig, Tool};
 
@@ -30,55 +25,25 @@ const HK_EMPTY: &str = "local repo_steps = new Mapping<String, Step> {}\n";
 pub const SOURCE: &str = "github:gshaw/stet";
 pub const STET: &str = env!("CARGO_PKG_VERSION");
 
-pub const NODE: &str = "24.4.1";
-pub const CSPELL: &str = "10.4.0";
-pub const PRETTIER: &str = "3.8.3";
-pub const MARKDOWNLINT: &str = "0.22.1";
 pub const HK: &str = "2.12.0";
 
-/// Every dependency is locked, so one changes only when a stet release changes its lock.
-pub struct NodeTool {
-    pub name: &'static str,
-    pub version: &'static str,
-    pub package_json: &'static str,
-    pub package_lock: &'static str,
-}
+/// rumdl formats and lints Markdown: one binary with no dependencies to resolve, which mise
+/// installs from its GitHub release.
+pub const RUMDL: &str = "0.4.2";
+pub const RUMDL_SOURCE: &str = "github:rvben/rumdl";
 
-macro_rules! node_tool {
-    ($name:literal, $version:expr) => {
-        NodeTool {
-            name: $name,
-            version: $version,
-            package_json: include_str!(concat!("../node/", $name, "/package.json")),
-            package_lock: include_str!(concat!("../node/", $name, "/package-lock.json")),
-        }
-    };
-}
-
-pub const NODE_TOOLS: [NodeTool; 3] = [
-    node_tool!("prettier", PRETTIER),
-    node_tool!("cspell", CSPELL),
-    node_tool!("markdownlint-cli2", MARKDOWNLINT),
-];
-
-pub fn node_tool(name: &str) -> Option<&'static NodeTool> {
-    NODE_TOOLS.iter().find(|t| t.name == name)
-}
-
-/// Files an older stet generated into each repo. Now they're written to the cache, so
-/// `stet sync` removes them, but only a copy that starts with [`HEADER`].
-pub const LEGACY: [&str; 3] = [
+/// Files an older stet generated into each repo: tool configs it now writes to the cache,
+/// and the word list for cspell, which it no longer runs. `stet sync` removes them, but
+/// only a copy that starts with [`HEADER`] or, for the word list, [`WORDS_HEADER`].
+pub const LEGACY: [&str; 4] = [
     ".prettierrc.yaml",
     ".prettierignore",
     ".markdownlint-cli2.yaml",
+    ".cspell.yaml",
 ];
 
-/// The top of a repo's own `.cspell.yaml`.
-pub const WORDS_HEADER: &str = "\
-# This repo's words. stet check and editors' spell checkers both read this file; stet's
-# own cspell settings come from .stet.toml. Add jargon under the comment headings, and fix
-# real typos in the content instead.
-";
+/// How a `.cspell.yaml` that stet created begins. One the repo wrote itself stays.
+pub const WORDS_HEADER: &str = "# This repo's words.";
 
 /// Ignores every repo gets, for every tool and the house rules.
 pub fn shared_ignores() -> Vec<Ignore> {
@@ -100,12 +65,6 @@ pub fn shared_ignores() -> Vec<Ignore> {
         ),
     ]
 }
-
-/// Files cspell skips in every repo: binary formats with no prose to check.
-const BINARY: [&str; 13] = [
-    "pdf", "doc", "docx", "pages", "numbers", "zip", "jpg", "jpeg", "png", "heic", "webp", "gif",
-    "mov",
-];
 
 /// Where frontmatter is allowed in every repo: agent skills, Claude's settings folder and
 /// GitHub's issue templates need it.
@@ -129,10 +88,7 @@ pub struct Generated {
 /// Every file stet keeps in a repo. `existing` reads a file's current text, for the parts
 /// that belong to the repo.
 pub fn files(config: &RepoConfig, existing: impl Fn(&str) -> Option<String>) -> Vec<Generated> {
-    let mut files = vec![Generated {
-        path: ".cspell.yaml",
-        text: words(existing(".cspell.yaml").as_deref()),
-    }];
+    let mut files = vec![];
     // A code repo's mise.toml is its own; it pins stet and hk by hand (`stet check` says
     // when they're behind).
     if config.kind == Kind::Notes {
@@ -156,7 +112,7 @@ pub fn files(config: &RepoConfig, existing: impl Fn(&str) -> Option<String>) -> 
 
 /// True for a file an older stet generated, which `stet sync` may remove or rewrite.
 pub fn is_generated(text: &str) -> bool {
-    text.starts_with(HEADER)
+    text.starts_with(HEADER) || text.starts_with(WORDS_HEADER)
 }
 
 fn comment(out: &mut String, indent: &str, reason: &str) {
@@ -192,32 +148,6 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 fn quote(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
-/// The repo's `.cspell.yaml`: kept as it is, created when missing, and cut down to its
-/// words when an older stet generated it.
-fn words(existing: Option<&str>) -> String {
-    match existing {
-        Some(text) if !is_generated(text) => text.to_string(),
-        Some(text) => match cspell_words(text) {
-            Some(words) => format!("{WORDS_HEADER}\n{words}"),
-            None => format!("{WORDS_HEADER}\nwords: []\n"),
-        },
-        None => format!("{WORDS_HEADER}\nwords: []\n"),
-    }
-}
-
-/// The part of an older generated `.cspell.yaml` that was the repo's: from `words:` on,
-/// with the comment lines right above it.
-pub fn cspell_words(text: &str) -> Option<&str> {
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let at = lines.iter().position(|l| l.starts_with("words:"))?;
-    let mut start = at;
-    while start > 0 && lines[start - 1].trim_start().starts_with('#') {
-        start -= 1;
-    }
-    let offset: usize = lines[..start].iter().map(|l| l.len()).sum();
-    Some(&text[offset..])
-}
-
 /// The repo's own part of `.mise.toml`: everything after the marker line.
 pub fn mise_tail(text: &str) -> Option<&str> {
     let at = text.find(MISE_MARKER)?;
@@ -229,7 +159,7 @@ fn mise(_config: &RepoConfig, existing: Option<&str>) -> String {
     let mut out = format!(
         r#"{HEADER}
 # The repo's own tasks go below the marker line at the end.
-# stet brings its own Prettier, cspell and markdownlint; this repo pins only stet and hk.
+# stet brings its own Markdown formatter and linter; this repo pins only stet and hk.
 
 # mise's version service (mise-versions.jdx.dev) doesn't list stet, so ask GitHub directly.
 [settings]
@@ -239,9 +169,9 @@ use_versions_host = false
 "{SOURCE}" = "{STET}"
 hk = "{HK}"
 
-# The command to run before committing: format, spell-check, lint, then the house rules.
+# The command to run before committing: format, lint, then the house rules.
 [tasks.check]
-description = "Format, spell-check, lint and apply the house rules (stet check)"
+description = "Format, lint and apply the house rules (stet check)"
 run = "stet check"
 
 {MISE_MARKER}
@@ -262,8 +192,8 @@ pub fn hk_tail(text: &str) -> Option<&str> {
 
 /// Every repo's hooks: one pre-commit hook, check-only and no stash, because sessions
 /// share working trees and a stash would move their edits off disk. In a knowledge repo
-/// the stet step checks the whole repo, so a rename that breaks another note's link, or a
-/// word dropped from `.cspell.yaml`, fails the commit; the hook is the only check there.
+/// the stet step checks the whole repo, so a rename that breaks another note's link fails
+/// the commit; the hook is the only check there.
 /// In a code repo it reports findings only in the staged files, and CI checks the rest.
 /// The repo's own steps (rustfmt, SwiftLint) go below the marker; `hk check` and `hk fix`
 /// run them all.
@@ -323,23 +253,48 @@ fn workflow() -> String {
 
 // ---- The tool configs: written to stet's cache on every run, never into the repo. ----
 
-/// Prettier's arguments after `--write` or `--check`: stet's settings in place of any
-/// config file, every Markdown file, and the ignores as negated globs. Prettier skips
-/// `.gitignore`d files and `node_modules` on its own.
-pub fn prettier_args(config: &RepoConfig) -> Vec<String> {
-    let mut args: Vec<String> = ["--no-config", "--prose-wrap", "preserve", "**/*.md"]
-        .map(String::from)
-        .into();
-    for ignore in ignores(config, Tool::Prettier) {
+/// rumdl's settings, passed with `--config`. Line breaks stay as written (no MD013), and
+/// the styles are the ones Prettier wrote before rumdl replaced it, so no file changed in
+/// the switch. stet's own `link` rule checks relative links, sibling repos included, so
+/// MD057 is off. Ignores are gitignore-style globs from the repo root, where rumdl runs.
+pub fn rumdl_config(config: &RepoConfig) -> String {
+    let mut out = format!(
+        "{HEADER}\n\
+         # Rules: https://rumdl.dev/rules/\n\
+         [global]\n\
+         respect-gitignore = true\n\
+         disable = [\n  \
+           \"MD013\", # line length: line breaks stay as written\n  \
+           \"MD033\", # inline HTML is allowed\n  \
+           \"MD036\", # bold text may stand in for a small heading\n  \
+           \"MD041\", # the first line need not be a heading\n  \
+           \"MD057\", # relative links: stet's link rule checks them\n  \
+           \"MD076\", # list spacing: rumdl's own rule, not markdownlint's\n\
+         ]\n\
+         exclude = [\n"
+    );
+    for ignore in ignores(config, Tool::Rumdl) {
+        comment(&mut out, "  ", &ignore.reason);
         for path in &ignore.paths {
-            args.push(format!("!{}", glob(path)));
+            out.push_str("  ");
+            out.push_str(&quote(&glob(path)));
+            out.push_str(",\n");
         }
     }
-    args
+    out.push_str(
+        "]\n\n\
+         [MD003]\nstyle = \"atx\"\n\n\
+         [MD004]\nstyle = \"dash\"\n\n\
+         [MD024]\nsiblings-only = true # the same heading under different parents is fine\n\n\
+         [MD049]\nstyle = \"underscore\"\n\n\
+         [MD050]\nstyle = \"asterisk\"\n\n\
+         [MD060]\nenabled = true\nstyle = \"aligned\" # tables are aligned, as Prettier did\n",
+    );
+    out
 }
 
 /// A gitignore-style path as a glob from the repo root: `Inbox/` matches at any depth, as
-/// it does in a `.prettierignore`, and a folder means everything in it.
+/// it does in a `.gitignore`, and a folder means everything in it.
 fn glob(path: &str) -> String {
     let anchored = path.starts_with('/');
     let path = path.trim_start_matches('/');
@@ -358,139 +313,9 @@ fn glob(path: &str) -> String {
     out
 }
 
-/// markdownlint-cli2's globs: every Markdown file, and each ignore as a `#` glob. A bare
-/// name like `node_modules/` matches at any depth, as it does for Prettier.
-pub fn markdownlint_globs(config: &RepoConfig) -> Vec<String> {
-    let mut args = vec!["**/*.md".to_string(), "#.git".to_string()];
-    for ignore in ignores(config, Tool::Markdownlint) {
-        for path in &ignore.paths {
-            args.push(format!("#{}", glob(path)));
-        }
-    }
-    args
-}
-
-/// markdownlint's rules, passed with `--config`. It skips `.gitignore`d files, as Prettier
-/// and cspell do, so a code repo's `deps/` and `_build/` need no ignore entry.
-pub fn markdownlint_config() -> String {
-    format!(
-        "{HEADER}\n\
-         # Rules: https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md\n\
-         # Prettier is the formatter of record, so the rules it owns are off here.\n\
-         gitignore: true\n\
-         config:\n  \
-           default: true\n  \
-           MD013: false # line length — handled by Prettier / proseWrap\n  \
-           MD030: false # list-marker spacing — owned by Prettier\n  \
-           MD033: false # allow inline HTML\n  \
-           MD036: false # allow bold text used as a lightweight sub-heading\n  \
-           MD041: false # first line need not be a top-level heading\n  \
-           MD049: false # emphasis style — owned by Prettier\n  \
-           MD050: false # strong style — owned by Prettier\n  \
-           MD024:\n    \
-             siblings_only: true # duplicate headings OK under different parents\n"
-    )
-}
-
-/// cspell's settings, passed with `-c`. They import the repo's `.cspell.yaml` for its
-/// words. `globRoot` makes the ignore paths start at the repo, where cspell runs, not at
-/// this file in the cache. No `language`: cspell's default is `en`, and a repo that wants
-/// another (`en,en-GB`) sets it in its own `.cspell.yaml`, where an editor sees it too.
-pub fn cspell_config(config: &RepoConfig, root: &Path) -> String {
-    let mut out = format!(
-        "{HEADER}\n\
-         version: \"0.2\"\n\
-         globRoot: \"${{cwd}}\"\n\
-         useGitignore: true\n"
-    );
-    let words = root.join(".cspell.yaml");
-    if words.is_file() {
-        out.push_str("import:\n  - ");
-        out.push_str(&quote(&words.display().to_string()));
-        out.push('\n');
-    }
-    if !config.cspell.ignore_regexps.is_empty() {
-        out.push_str("ignoreRegExpList:\n");
-        for p in &config.cspell.ignore_regexps {
-            comment(&mut out, "  ", &p.reason);
-            out.push_str("  - ");
-            out.push_str(&quote(&p.pattern));
-            out.push('\n');
-        }
-    }
-    out.push_str("ignorePaths:\n  - \".git/**\"\n");
-    for ignore in ignores(config, Tool::Cspell) {
-        comment(&mut out, "  ", &ignore.reason);
-        for path in &ignore.paths {
-            let glob = match path.strip_suffix('/') {
-                Some(dir) => format!("{dir}/**"),
-                None => path.clone(),
-            };
-            out.push_str("  - ");
-            out.push_str(&quote(&glob));
-            out.push('\n');
-        }
-    }
-    comment(&mut out, "  ", "Binary formats: no prose to check.");
-    for ext in BINARY {
-        out.push_str(&format!("  - \"**/*.{ext}\"\n"));
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_node_package_is_locked() {
-        for tool in &NODE_TOOLS {
-            let json: serde_json::Value = serde_json::from_str(tool.package_json).unwrap();
-            assert_eq!(
-                json["dependencies"][tool.name], tool.version,
-                "{}",
-                tool.name
-            );
-            let lock: serde_json::Value = serde_json::from_str(tool.package_lock).unwrap();
-            let packages = lock["packages"].as_object().unwrap();
-            let top = &packages[&format!("node_modules/{}", tool.name)];
-            assert_eq!(top["version"], tool.version, "{}", tool.name);
-            for (path, package) in packages.iter().filter(|(p, _)| !p.is_empty()) {
-                for key in ["version", "resolved", "integrity"] {
-                    assert!(
-                        package[key].is_string(),
-                        "{}: {path} has no {key}",
-                        tool.name
-                    );
-                }
-                if path.ends_with("node_modules/fastq") {
-                    assert_ne!(
-                        package["version"], "1.20.4",
-                        "fastq 1.20.4 has no provenance"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn words_keep_their_comment() {
-        let text = "version: \"0.2\"\nignorePaths:\n  - x\n# Terms\n# more\nwords:\n  - a\n";
-        assert_eq!(cspell_words(text), Some("# Terms\n# more\nwords:\n  - a\n"));
-        assert_eq!(cspell_words("version: 1\n"), None);
-    }
-
-    #[test]
-    fn an_old_generated_cspell_becomes_its_words() {
-        let old = format!(
-            "{HEADER}\nversion: \"0.2\"\nignorePaths:\n  - x\n\n# Ours\nwords:\n  - Gerry\n"
-        );
-        let new = words(Some(&old));
-        assert_eq!(new, format!("{WORDS_HEADER}\n# Ours\nwords:\n  - Gerry\n"));
-        assert_eq!(words(Some(&new)), new);
-        assert_eq!(words(Some("words: [a]\n")), "words: [a]\n");
-        assert!(words(None).ends_with("words: []\n"));
-    }
 
     #[test]
     fn mise_keeps_the_tail_and_round_trips() {
@@ -537,10 +362,29 @@ mod tests {
     }
 
     #[test]
-    fn markdownlint_ignores_match_at_any_depth() {
-        let globs = markdownlint_globs(&RepoConfig::default());
-        assert!(globs.contains(&"#**/Inbox/**".to_string()));
-        assert!(globs.contains(&"#**/node_modules/**".to_string()));
-        assert!(globs.contains(&"#**/.build/**".to_string()));
+    fn rumdl_config_is_toml_with_every_ignore() {
+        let config: RepoConfig = toml::from_str(
+            "[[ignore]]\npaths = [\"Books/REVIEWS.md\"]\ntools = [\"markdownlint\"]\nreason = \"x\"\n\
+             [[ignore]]\npaths = [\"Journal/\"]\ntools = [\"cspell\"]\nreason = \"y\"\n",
+        )
+        .unwrap();
+        let text = rumdl_config(&config);
+        let parsed: toml::Table = toml::from_str(&text).unwrap();
+        let exclude: Vec<_> = parsed["global"]["exclude"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(
+            exclude,
+            [
+                "**/node_modules/**",
+                "**/Inbox/**",
+                "**/.build/**",
+                "Books/REVIEWS.md"
+            ]
+        );
+        assert_eq!(parsed["MD060"]["style"].as_str(), Some("aligned"));
     }
 }

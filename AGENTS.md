@@ -12,7 +12,7 @@ there, dated, newest first. The idea's history before the repo is in Workshop at
   `stet sync`. If a client needs something the CLI can't give it, add a command or a field.
 - **`src/contract.rs` is data shapes only.** serde structs and enums for the `--json`
   output. No file access, no process calls.
-- **Every `--json` document carries `"schema": 1`.** Changes are additive only. Bump the
+- **Every `--json` document carries `"schema": 2`.** Changes are additive only. Bump the
   number on a breaking change: a key removed or renamed, or a meaning changed.
 - **`Docs/json-contract.md` documents every command's JSON and exit codes.** Update it in
   the same commit as `contract.rs`, and accept the new snapshots with `mise run snapshots`.
@@ -23,19 +23,18 @@ there, dated, newest first. The idea's history before the repo is in Workshop at
 
 - **`src/generate.rs` is the one copy of the shared config.** The tool versions and
   configs live here and reach the tools through stet's cache, never the repos. A repo
-  keeps only `.mise.toml` (pinning stet), `hk.pkl`, the CI workflow and its own
-  `.cspell.yaml` words. A change here ships in a release; then `stet sync --all` moves
-  each repo's pin, and each repo is committed.
+  keeps only `.mise.toml` (pinning stet), `hk.pkl` and the CI workflow. A change here
+  ships in a release; then `stet sync --all` moves each repo's pin, and each repo is
+  committed.
 - **stet never uses git, never commits, never pushes.** `sync` and `init` write files;
   `publish` writes one file into the site repo. `check` changes files only through
-  Prettier, and not at all with `--check-only`. A code repo's pre-commit hook gets the
+  rumdl, and not at all with `--check-only`. A code repo's pre-commit hook gets the
   staged files from hk (`--files`); a knowledge repo's checks the whole repo; `doctor` reads git config as text to see the hook is on.
 - **Never touch `Inbox/` or the verbatim paths** a repo's `.stet.toml` ignores. No tool
   and no rule reads them.
 - **Tests never touch the real repos or gshaw.ca.** They copy `tests/fixtures` into a
-  temp folder, set `HOME` and `STET_CONFIG_DIR` there, and point `STET_PRETTIER`,
-  `STET_CSPELL`, `STET_MARKDOWNLINT` and `STET_MISE` at the fakes in `tests/fixtures/bin`,
-  so no test needs Node. `STET_TODAY` pins the date.
+  temp folder, set `HOME` and `STET_CONFIG_DIR` there, and point `STET_RUMDL` and
+  `STET_MISE` at the fakes in `tests/fixtures/bin`, so no test downloads rumdl. `STET_TODAY` pins the date.
 - **A new rule must pass on all five repos before it ships.** Run
   `stet check --all --rules-only` and look at every hit: fix what's really broken in the
   content, make a noisy rule a warning, never mass-edit prose to satisfy it.

@@ -8,10 +8,6 @@ expression: value
       "files": [
         {
           "action": "written",
-          "path": ".cspell.yaml"
-        },
-        {
-          "action": "written",
           "path": ".mise.toml"
         },
         {
@@ -27,5 +23,5 @@ expression: value
       "path": "[ROOT]/home/Repo"
     }
   ],
-  "schema": 1
+  "schema": 2
 }

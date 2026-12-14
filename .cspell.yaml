@@ -23,6 +23,9 @@ words:
   - otpauth # the 2FA seed URL scheme publish refuses
   - iban
   - fastq
+  - rvben # rumdl's GitHub owner
+  - codebook
+  - lockfiles
   # Gerry's repos and accounts
   - Arniston
   - gshaw

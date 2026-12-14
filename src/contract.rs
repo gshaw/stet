@@ -5,7 +5,7 @@
 use serde::Serialize;
 
 /// The contract version. Every document carries it; bump it on any breaking change.
-pub const SCHEMA: u32 = 1;
+pub const SCHEMA: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -35,7 +35,7 @@ pub struct Finding {
     pub line: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub column: Option<usize>,
-    /// `stet`, `prettier`, `cspell`, `markdownlint` or `mise`.
+    /// `stet`, `rumdl` or `mise`.
     pub tool: String,
     pub rule: String,
     pub severity: Severity,
@@ -60,7 +60,7 @@ pub struct RepoCheck {
     pub ok: bool,
     pub errors: usize,
     pub warnings: usize,
-    /// Files Prettier reformatted in place.
+    /// Files rumdl fixed in place.
     pub formatted: Vec<String>,
     pub tools: Vec<ToolRun>,
     pub findings: Vec<Finding>,

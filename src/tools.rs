@@ -1,11 +1,10 @@
-//! Runs Prettier, cspell and markdownlint-cli2 in a repo and turns their output into
-//! findings. They run one after another: Prettier writes files the other two read. Their
-//! configs go to stet's cache on every run, never into the repo.
+//! Runs rumdl in a repo, and the repo's own check tasks, and turns their output into
+//! findings. rumdl's config goes to stet's cache on every run, never into the repo.
 //!
-//! `STET_PRETTIER`, `STET_CSPELL`, `STET_MARKDOWNLINT` and `STET_MISE` name a program to
-//! run instead, so tests use stand-ins and never need Node.
+//! `STET_RUMDL` and `STET_MISE` name a program to run instead, so tests use stand-ins and
+//! never download rumdl.
 
-use std::ffi::OsStr;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
@@ -15,7 +14,7 @@ use regex::Regex;
 use crate::config::Repo;
 use crate::contract::{Finding, Severity, ToolRun};
 use crate::env::Env;
-use crate::generate::{self, NODE, NodeTool};
+use crate::generate::{self, RUMDL, RUMDL_SOURCE};
 
 pub struct Tools {
     env: Env,
@@ -27,7 +26,7 @@ pub struct Tools {
 pub struct Outcome {
     pub run: ToolRun,
     pub findings: Vec<Finding>,
-    /// Files Prettier rewrote.
+    /// Files rumdl fixed in place.
     pub formatted: Vec<String>,
 }
 
@@ -78,102 +77,37 @@ impl Tools {
         self.mise.as_deref()
     }
 
-    fn node(&self, program: &OsStr) -> Result<Command, String> {
-        let mise = self
-            .mise
-            .as_ref()
-            .ok_or("mise isn't installed; stet runs Node through it")?;
-        let mut c = Command::new(mise);
-        c.arg("exec")
-            .arg(format!("node@{NODE}"))
-            .arg("--")
-            .arg(program)
-            .env_clear()
-            .envs(self.env.vars());
+    /// rumdl at stet's version, through mise, which installs it once for every repo.
+    fn rumdl_command(&self) -> Result<Command, String> {
+        let mut c = match self.env.get("STET_RUMDL") {
+            Some(program) => Command::new(program),
+            None => {
+                let mise = self
+                    .mise
+                    .as_ref()
+                    .ok_or("mise isn't installed; stet runs rumdl through it")?;
+                let mut c = Command::new(mise);
+                c.arg("exec")
+                    .arg(format!("{RUMDL_SOURCE}@{RUMDL}"))
+                    .arg("--")
+                    .arg("rumdl");
+                c
+            }
+        };
+        c.env_clear().envs(self.env.vars());
         Ok(c)
     }
 
-    fn command(&self, name: &str, override_key: &str) -> Result<Command, String> {
-        if let Some(program) = self.env.get(override_key) {
-            let mut c = Command::new(program);
-            c.env_clear().envs(self.env.vars());
-            return Ok(c);
-        }
-        match generate::node_tool(name) {
-            Some(tool) => self.node(self.install(tool)?.as_os_str()),
-            None => self.node(name.as_ref()),
-        }
-    }
-
-    /// The temp folder and rename mean a hook and a full check installing at once never
-    /// run half a tree; the one that loses the race uses the winner's.
-    fn install(&self, tool: &NodeTool) -> Result<PathBuf, String> {
-        let key = format!("{NODE}\n{}\n{}", tool.package_json, tool.package_lock);
-        let base = self.cache.join("node");
-        let folder = format!("{}-{:08x}", tool.name, fnv(key.as_bytes()));
-        let dir = base.join(&folder);
-        let bin = |dir: &Path| dir.join("node_modules/.bin").join(tool.name);
-        if bin(&dir).exists() {
-            return Ok(bin(&dir));
-        }
-        let tmp = base.join(format!(".{folder}.{}", std::process::id()));
-        let fail = |e: std::io::Error| format!("can't install {}: {e}", tool.name);
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).map_err(fail)?;
-        let result = (|| {
-            std::fs::write(tmp.join("package.json"), tool.package_json).map_err(fail)?;
-            std::fs::write(tmp.join("package-lock.json"), tool.package_lock).map_err(fail)?;
-            let out = self
-                .node("npm".as_ref())
-                .map_err(|e| format!("can't install {}: {e}", tool.name))?
-                .args([
-                    "ci",
-                    "--ignore-scripts",
-                    "--bin-links",
-                    "--no-audit",
-                    "--no-fund",
-                ])
-                .current_dir(&tmp)
-                .output()
-                .map_err(fail)?;
-            if !out.status.success() {
-                let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-                text.push_str(&String::from_utf8_lossy(&out.stderr));
-                return Err(format!(
-                    "npm ci for {} exited {}: {}",
-                    tool.name,
-                    out.status.code().unwrap_or(-1),
-                    tail(&text)
-                ));
-            }
-            if !bin(&tmp).exists() {
-                return Err(format!("npm ci for {} made no bin", tool.name));
-            }
-            match std::fs::rename(&tmp, &dir) {
-                Ok(()) => Ok(()),
-                Err(_) if bin(&dir).exists() => Ok(()),
-                Err(e) => Err(fail(e)),
-            }
-        })();
-        let _ = std::fs::remove_dir_all(&tmp);
-        result.map(|()| bin(&dir))
-    }
-
-    fn run<S: AsRef<std::ffi::OsStr>>(
-        &self,
-        name: &str,
-        key: &str,
-        root: &Path,
-        args: &[S],
-    ) -> Result<Output, String> {
-        let mut command = self
-            .command(name, key)
-            .map_err(|e| format!("can't run {name}: {e}"))?;
-        let output = command
-            .args(args)
-            .current_dir(root)
-            .output()
-            .map_err(|e| format!("can't run {name}: {e}"))?;
+    fn run(&self, root: &Path, args: &[&str]) -> Result<Output, String> {
+        let output = self
+            .rumdl_command()
+            .and_then(|mut c| {
+                c.args(args)
+                    .current_dir(root)
+                    .output()
+                    .map_err(|e| e.to_string())
+            })
+            .map_err(|e| format!("can't run rumdl: {e}"))?;
         let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
         text.push_str(&String::from_utf8_lossy(&output.stderr));
         Ok(Output {
@@ -182,155 +116,73 @@ impl Tools {
         })
     }
 
-    /// The tool's `--version`, to show it can run.
-    pub fn version(&self, tool: &str, root: &Path) -> Result<String, String> {
-        let (name, key) = match tool {
-            "prettier" => ("prettier", "STET_PRETTIER"),
-            "cspell" => ("cspell", "STET_CSPELL"),
-            "markdownlint-cli2" => ("markdownlint-cli2", "STET_MARKDOWNLINT"),
-            _ => ("node", "STET_NODE"),
-        };
-        let out = self.run(name, key, root, &["--version"])?;
+    /// rumdl's `--version`, to show it can run.
+    pub fn version(&self, root: &Path) -> Result<String, String> {
+        let out = self.run(root, &["--version"])?;
         let first = out.text.lines().next().unwrap_or("").trim();
-        let first = first
-            .strip_prefix(&format!("{name} "))
-            .unwrap_or(first)
-            .to_string();
+        let first = first.strip_prefix("rumdl ").unwrap_or(first).to_string();
         if out.code == 0 {
             Ok(first)
         } else {
-            Err(format!("{name} --version failed: {first}"))
+            Err(format!("rumdl --version failed: {first}"))
         }
     }
 
-    /// Prettier on every Markdown file: rewrites them, or only checks when `write` is false.
-    pub fn prettier(&self, repo: &Repo, write: bool) -> Outcome {
-        let mut args: Vec<String> = if write {
-            vec!["--write".into(), "--list-different".into()]
-        } else {
-            vec!["--check".into()]
-        };
-        args.extend(generate::prettier_args(&repo.config));
-        let mut outcome = Outcome::new("prettier");
-        let out = match self.run("prettier", "STET_PRETTIER", &repo.root, &args) {
-            Ok(out) => out,
-            Err(e) => return outcome.failed(e),
-        };
-        for line in out
-            .text
-            .lines()
-            .map(str::trim_end)
-            .filter(|l| !l.is_empty())
-        {
-            if let Some(rest) = line.strip_prefix("[warn] ") {
-                if rest.starts_with("Code style issues") {
-                    continue;
-                }
-                outcome.findings.push(finding(
-                    Some(rest.into()),
-                    None,
-                    None,
-                    "prettier",
-                    "format",
-                    "not formatted; `mise run check` formats it".into(),
-                ));
-            } else if let Some(rest) = line.strip_prefix("[error] ") {
-                let (file, message) = rest.split_once(": ").unwrap_or(("", rest));
-                outcome.findings.push(finding(
-                    (!file.is_empty()).then(|| file.into()),
-                    None,
-                    None,
-                    "prettier",
-                    "error",
-                    message.into(),
-                ));
-            } else if write && !line.starts_with("Checking formatting") {
-                outcome.formatted.push(line.into());
+    /// rumdl on every Markdown file: `fmt` fixes what it can when `write` is true, then
+    /// `check` reports what's left. Check-only, a fixable finding says `stet check` fixes it.
+    pub fn rumdl(&self, repo: &Repo, write: bool) -> Outcome {
+        static ISSUE: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"^(.+?):(\d+):(\d+): \[(\w+)\] (.*?)( \[\*\]| \[fixed\])?$").unwrap()
+        });
+        static COUNT: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"^(?:Success|Issues): .* in (?:\d+/)?(\d+) files? \(").unwrap()
+        });
+        let mut outcome = Outcome::new("rumdl");
+        let config =
+            match self.config_file(repo, "rumdl.toml", &generate::rumdl_config(&repo.config)) {
+                Ok(path) => path.display().to_string(),
+                Err(e) => return outcome.failed(e),
+            };
+        if write {
+            let out = match self.run(&repo.root, &["fmt", "--config", &config, "--no-cache", "."]) {
+                Ok(out) => out,
+                Err(e) => return outcome.failed(e),
+            };
+            if out.code != 0 {
+                outcome
+                    .findings
+                    .push(tool_failed("rumdl", out.code, &out.text));
+                return outcome.finish();
             }
+            let fixed: BTreeSet<String> = out
+                .text
+                .lines()
+                .filter_map(|l| ISSUE.captures(l))
+                .filter(|c| c.get(6).is_some_and(|m| m.as_str() == " [fixed]"))
+                .map(|c| c[1].to_string())
+                .collect();
+            outcome.formatted = fixed.into_iter().collect();
         }
-        if out.code != 0 && outcome.findings.is_empty() {
-            outcome
-                .findings
-                .push(tool_failed("prettier", out.code, &out.text));
-        }
-        outcome.finish()
-    }
-
-    pub fn cspell(&self, repo: &Repo) -> Outcome {
-        static ISSUE: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"^(.+?):(\d+):(\d+) - (.+?)(?: fix: \(.*\))?$").unwrap());
-        static COUNT: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"Files checked: (\d+)").unwrap());
-        let mut outcome = Outcome::new("cspell");
-        let text = generate::cspell_config(&repo.config, &repo.root);
-        let config = match self.config_file(repo, "cspell.yaml", &text) {
-            Ok(path) => path,
-            Err(e) => return outcome.failed(e),
-        };
-        let args = [
-            "lint".as_ref(),
-            "--no-progress".as_ref(),
-            "--no-color".as_ref(),
-            "-c".as_ref(),
-            config.as_os_str(),
-            ".".as_ref(),
-        ];
-        let out = match self.run::<&std::ffi::OsStr>("cspell", "STET_CSPELL", &repo.root, &args) {
+        let out = match self.run(
+            &repo.root,
+            &["check", "--config", &config, "--no-cache", "."],
+        ) {
             Ok(out) => out,
             Err(e) => return outcome.failed(e),
         };
         for line in out.text.lines() {
             if let Some(c) = ISSUE.captures(line) {
+                let mut message = c[5].to_string();
+                if c.get(6).is_some() {
+                    message.push_str("; `stet check` fixes it");
+                }
                 outcome.findings.push(finding(
                     Some(c[1].into()),
                     c[2].parse().ok(),
                     c[3].parse().ok(),
-                    "cspell",
-                    "unknown-word",
-                    format!("{}; a real word goes in .cspell.yaml", &c[4]),
-                ));
-            } else if let Some(c) = COUNT.captures(line) {
-                outcome.run.files = c[1].parse().ok();
-            }
-        }
-        if out.code != 0 && outcome.findings.is_empty() {
-            outcome
-                .findings
-                .push(tool_failed("cspell", out.code, &out.text));
-        }
-        outcome.finish()
-    }
-
-    pub fn markdownlint(&self, repo: &Repo) -> Outcome {
-        static ISSUE: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"^(.+?):(\d+)(?::(\d+))? (?:(?:error|warning) )?(MD\d+\S*) (.*)$").unwrap()
-        });
-        static COUNT: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"^Linting: (\d+) file").unwrap());
-        let mut outcome = Outcome::new("markdownlint");
-        let config = match self.config_file(
-            repo,
-            "markdownlint-cli2.yaml",
-            &generate::markdownlint_config(),
-        ) {
-            Ok(path) => path,
-            Err(e) => return outcome.failed(e),
-        };
-        let mut args = vec!["--config".to_string(), config.display().to_string()];
-        args.extend(generate::markdownlint_globs(&repo.config));
-        let out = match self.run("markdownlint-cli2", "STET_MARKDOWNLINT", &repo.root, &args) {
-            Ok(out) => out,
-            Err(e) => return outcome.failed(e),
-        };
-        for line in out.text.lines() {
-            if let Some(c) = ISSUE.captures(line) {
-                outcome.findings.push(finding(
-                    Some(c[1].into()),
-                    c[2].parse().ok(),
-                    c.get(3).and_then(|m| m.as_str().parse().ok()),
-                    "markdownlint",
+                    "rumdl",
                     &c[4],
-                    c[5].into(),
+                    message,
                 ));
             } else if let Some(c) = COUNT.captures(line) {
                 outcome.run.files = c[1].parse().ok();
@@ -339,7 +191,7 @@ impl Tools {
         if out.code != 0 && outcome.findings.is_empty() {
             outcome
                 .findings
-                .push(tool_failed("markdownlint", out.code, &out.text));
+                .push(tool_failed("rumdl", out.code, &out.text));
         }
         outcome.finish()
     }

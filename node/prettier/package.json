@@ -1,7 +1,0 @@
-{
-  "name": "stet-prettier",
-  "private": true,
-  "dependencies": {
-    "prettier": "3.8.3"
-  }
-}

@@ -16,21 +16,27 @@ use crate::env::Env;
 pub const REPO_FILE: &str = ".stet.toml";
 
 /// The tools a `.stet.toml` ignore entry can apply to. `rules` is stet's own house rules.
+/// `prettier` and `markdownlint` are older names for `rumdl`, which replaced both. `cspell`
+/// is read but does nothing: stet no longer spell-checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Tool {
+    Rumdl,
     Prettier,
     Markdownlint,
     Cspell,
     Rules,
 }
 
-pub const ALL_TOOLS: [Tool; 4] = [
-    Tool::Prettier,
-    Tool::Markdownlint,
-    Tool::Cspell,
-    Tool::Rules,
-];
+impl Tool {
+    /// The tool stet runs for this name.
+    fn runs_as(self) -> Tool {
+        match self {
+            Tool::Prettier | Tool::Markdownlint => Tool::Rumdl,
+            tool => tool,
+        }
+    }
+}
 
 /// `~/.config/stet/config.toml`.
 #[derive(Debug, Default, Deserialize)]
@@ -149,8 +155,9 @@ pub struct RepoConfig {
     pub ignore: Vec<Ignore>,
     #[serde(default)]
     pub frontmatter: Frontmatter,
+    /// Read but unused: stet no longer spell-checks. `stet check` warns while it's here.
     #[serde(default)]
-    pub cspell: Cspell,
+    pub cspell: Option<toml::Value>,
     #[serde(default)]
     pub mise: Mise,
     /// Write `.github/workflows/static-analysis.yml`. Default: yes for notes, no for code.
@@ -187,7 +194,7 @@ impl RepoConfig {
 pub struct Ignore {
     /// gitignore-style patterns from the repo root: `Writing/pieces/`, `Journal/Diary/2*.md`.
     pub paths: Vec<String>,
-    /// Which tools skip them. Absent means all four.
+    /// Which tools skip them. Absent means all of them.
     pub tools: Option<Vec<Tool>>,
     /// Why. Written as a comment above the pattern in every generated file.
     pub reason: String,
@@ -195,7 +202,16 @@ pub struct Ignore {
 
 impl Ignore {
     pub fn applies(&self, tool: Tool) -> bool {
-        self.tools.as_ref().is_none_or(|t| t.contains(&tool))
+        self.tools
+            .as_ref()
+            .is_none_or(|t| t.iter().any(|t| t.runs_as() == tool))
+    }
+
+    /// An entry only for cspell, which stet no longer runs.
+    pub fn retired(&self) -> bool {
+        self.tools
+            .as_ref()
+            .is_some_and(|t| t.iter().all(|t| *t == Tool::Cspell))
     }
 }
 
@@ -206,21 +222,6 @@ pub struct Frontmatter {
     /// `AgentSkills/` and `.claude/`.
     #[serde(default)]
     pub allow: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Cspell {
-    /// Regular expressions cspell skips, in its `/…/flags` form.
-    #[serde(default)]
-    pub ignore_regexps: Vec<Pattern>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Pattern {
-    pub pattern: String,
-    pub reason: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

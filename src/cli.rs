@@ -41,7 +41,7 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Format, spell-check and lint a repo, then apply the house rules. Exits 1 on any error.
+    /// Format and lint a repo, then apply the house rules. Exits 1 on any error.
     Check(CheckArgs),
     /// Write the shared tool configs into a repo from its .stet.toml.
     Sync(RepoArgs),
@@ -51,7 +51,7 @@ enum Command {
     Init(InitArgs),
     /// Copy one note into the site repo as an article draft, if it's safe to make public.
     Publish(PublishArgs),
-    /// Check that mise, Node and the tools run, the config reads, and every repo is in sync.
+    /// Check that mise and rumdl run, the config reads, and every repo is in sync.
     Doctor(JsonFlag),
     /// Print the completion script for a shell.
     Completion { shell: Shell },
@@ -90,10 +90,10 @@ struct RepoArgs {
 struct CheckArgs {
     #[command(flatten)]
     repos: RepoArgs,
-    /// Never change a file: Prettier only checks, as in CI.
+    /// Never change a file: rumdl only checks, as in CI.
     #[arg(long)]
     check_only: bool,
-    /// Skip Prettier, cspell, markdownlint and the repo's tasks: config and house rules only.
+    /// Skip rumdl and the repo's tasks: config and house rules only.
     #[arg(long)]
     rules_only: bool,
     /// List every warning, not just the count.
