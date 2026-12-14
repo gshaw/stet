@@ -55,4 +55,4 @@ task in `bin/release`: the `stet` binary still never uses git.
 - Human output is short and plain. `--json` output is stable and complete.
 - Run `mise run publish` before calling a change done: it checks, tests, builds, signs
   and installs to `~/.local/bin/stet`. Run `mise run check` before committing: hk runs
-  the released stet, rustfmt and clippy on every commit. New words go in `.cspell.yaml`.
+  the released stet, rustfmt and clippy on every commit.
