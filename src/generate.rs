@@ -36,9 +36,7 @@ pub const PRETTIER: &str = "3.8.3";
 pub const MARKDOWNLINT: &str = "0.22.1";
 pub const HK: &str = "2.12.0";
 
-/// A Node tool and the lockfile that pins its whole dependency tree, from `node/<name>/`.
-/// stet installs it with `npm ci`, so a dependency changes only when a stet release
-/// changes its lock.
+/// Every dependency is locked, so one changes only when a stet release changes its lock.
 pub struct NodeTool {
     pub name: &'static str,
     pub version: &'static str,

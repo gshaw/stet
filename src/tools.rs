@@ -1,9 +1,6 @@
 //! Runs Prettier, cspell and markdownlint-cli2 in a repo and turns their output into
-//! findings. Each is installed with `npm ci` from the lockfile `generate.rs` embeds, into
-//! stet's cache (`STET_CACHE_DIR`, else `$XDG_CACHE_HOME/stet` or `~/.cache/stet`), and
-//! runs on mise's Node at stet's version, whatever the repo pins. They run one after
-//! another: Prettier writes files the other two read. Their configs are written to the
-//! cache on every run, never into the repo.
+//! findings. They run one after another: Prettier writes files the other two read. Their
+//! configs go to stet's cache on every run, never into the repo.
 //!
 //! `STET_PRETTIER`, `STET_CSPELL`, `STET_MARKDOWNLINT` and `STET_MISE` name a program to
 //! run instead, so tests use stand-ins and never need Node.
@@ -81,7 +78,6 @@ impl Tools {
         self.mise.as_deref()
     }
 
-    /// `mise exec node@… -- <program>` at stet's Node.
     fn node(&self, program: &OsStr) -> Result<Command, String> {
         let mise = self
             .mise
@@ -97,8 +93,6 @@ impl Tools {
         Ok(c)
     }
 
-    /// The command for a tool: the override if set, else its bin from its locked install,
-    /// on stet's Node.
     fn command(&self, name: &str, override_key: &str) -> Result<Command, String> {
         if let Some(program) = self.env.get(override_key) {
             let mut c = Command::new(program);
@@ -111,11 +105,8 @@ impl Tools {
         }
     }
 
-    /// Installs a tool from its lockfile, once, into `node/<name>-<hash of the lock>/` in
-    /// the cache, and returns its bin. `npm ci` checks every package against the lock's
-    /// integrity hash and runs no install scripts. It installs into a temp folder that is
-    /// renamed into place, so a hook and a full check installing at once never see half a
-    /// tree, and the one that loses the race uses the winner's.
+    /// The temp folder and rename mean a hook and a full check installing at once never
+    /// run half a tree; the one that loses the race uses the winner's.
     fn install(&self, tool: &NodeTool) -> Result<PathBuf, String> {
         let key = format!("{NODE}\n{}\n{}", tool.package_json, tool.package_lock);
         let base = self.cache.join("node");
@@ -444,7 +435,6 @@ fn tool_failed(tool: &str, code: i32, text: &str) -> Finding {
     )
 }
 
-/// The output's last five lines that aren't blank, on one line.
 fn tail(text: &str) -> String {
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     lines[lines.len().saturating_sub(5)..].join(" / ")
