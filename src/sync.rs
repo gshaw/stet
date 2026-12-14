@@ -27,7 +27,8 @@ pub fn drifted(repo: &Repo) -> Vec<&'static str> {
         .collect()
 }
 
-/// Tool configs an older stet generated into the repo. They're written to the cache now.
+/// Files an older stet generated into the repo: tool configs, written to the cache now,
+/// and the word list cspell read.
 pub fn leftover(repo: &Repo) -> Vec<&'static str> {
     generate::LEGACY
         .into_iter()
@@ -37,22 +38,19 @@ pub fn leftover(repo: &Repo) -> Vec<&'static str> {
         .collect()
 }
 
-/// cspell config files under another name. stet imports only `.cspell.yaml`, so their
-/// words would be skipped without a word.
-pub const OTHER_CSPELL: [&str; 6] = [
-    ".cspell.yml",
-    ".cspell.json",
-    "cspell.json",
-    "cspell.yaml",
-    "cspell.config.yaml",
-    "cspell.config.yml",
-];
-
-pub fn other_cspell(repo: &Repo) -> Vec<&'static str> {
-    OTHER_CSPELL
-        .into_iter()
-        .filter(|p| repo.root.join(p).is_file())
-        .collect()
+/// What's left in `.stet.toml` for cspell, which stet no longer runs: each as a message.
+pub fn retired(repo: &Repo) -> Vec<String> {
+    let mut out = vec![];
+    if repo.config.cspell.is_some() {
+        out.push("[cspell] does nothing now that stet doesn't spell-check; remove it".into());
+    }
+    for ignore in repo.config.ignore.iter().filter(|i| i.retired()) {
+        out.push(format!(
+            "the ignore for {} is only for cspell, which stet no longer runs; remove it",
+            ignore.paths.join(", ")
+        ));
+    }
+    out
 }
 
 /// A code repo pins stet and hk in its own mise config, and turns off mise's version

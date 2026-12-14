@@ -3,20 +3,12 @@ source: tests/cli.rs
 expression: value
 ---
 {
-  "errors": 7,
+  "errors": 6,
   "ok": false,
   "repos": [
     {
-      "errors": 7,
+      "errors": 6,
       "findings": [
-        {
-          "file": "Notes/a.md",
-          "line": 3,
-          "message": "Headings should be surrounded by blank lines [Expected: 1; Actual: 0; Below]",
-          "rule": "MD022/blanks-around-headings",
-          "severity": "error",
-          "tool": "markdownlint"
-        },
         {
           "file": "Notes/a.md",
           "line": 3,
@@ -26,13 +18,13 @@ expression: value
           "tool": "stet"
         },
         {
-          "column": 4,
+          "column": 1,
           "file": "Notes/a.md",
-          "line": 7,
-          "message": "Unknown word (curently); a real word goes in .cspell.yaml",
-          "rule": "unknown-word",
+          "line": 5,
+          "message": "Headings should be surrounded by blank lines",
+          "rule": "MD022",
           "severity": "error",
-          "tool": "cspell"
+          "tool": "rumdl"
         },
         {
           "file": "Notes/front.md",
@@ -76,24 +68,16 @@ expression: value
         }
       ],
       "formatted": [
-        "Notes/a.md"
+        "Notes/a.md",
+        "Notes/front.md"
       ],
       "name": "Repo",
       "ok": false,
       "path": "[ROOT]/home/Repo",
       "tools": [
         {
-          "name": "prettier",
-          "ok": true
-        },
-        {
-          "files": 6,
-          "name": "cspell",
-          "ok": false
-        },
-        {
           "files": 5,
-          "name": "markdownlint",
+          "name": "rumdl",
           "ok": false
         },
         {
@@ -104,6 +88,6 @@ expression: value
       "warnings": 1
     }
   ],
-  "schema": 1,
+  "schema": 2,
   "warnings": 1
 }

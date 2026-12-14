@@ -15,22 +15,7 @@ expression: value
       "status": "ok"
     },
     {
-      "id": "node",
-      "message": "1.0.0",
-      "status": "ok"
-    },
-    {
-      "id": "prettier",
-      "message": "1.0.0",
-      "status": "ok"
-    },
-    {
-      "id": "cspell",
-      "message": "1.0.0",
-      "status": "ok"
-    },
-    {
-      "id": "markdownlint-cli2",
+      "id": "rumdl",
       "message": "1.0.0",
       "status": "ok"
     },
@@ -51,5 +36,5 @@ expression: value
     }
   ],
   "ok": false,
-  "schema": 1
+  "schema": 2
 }

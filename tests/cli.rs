@@ -1,4 +1,4 @@
-//! Runs the built `stet` against a copy of tests/fixtures, with fake Node tools and a fake
+//! Runs the built `stet` against a copy of tests/fixtures, with a fake rumdl and a fake
 //! mise. Nothing here touches the real knowledge repos, ~/.config or gshaw.ca.
 
 use std::path::{Path, PathBuf};
@@ -58,11 +58,8 @@ impl Home {
             ("PATH", "/usr/bin:/bin".into()),
             ("STET_CONFIG_DIR", path("home/.config/stet")),
             ("STET_TODAY", "2026-10-04".into()),
-            ("STET_PRETTIER", tool("prettier")),
-            ("STET_CSPELL", tool("cspell")),
-            ("STET_MARKDOWNLINT", tool("markdownlint-cli2")),
+            ("STET_RUMDL", tool("rumdl")),
             ("STET_MISE", tool("mise")),
-            ("STET_NODE", tool("node")),
             ("FAKE_LOG", path("fake/calls.log")),
             ("FAKE_DIR", path("fake")),
         ];
@@ -172,12 +169,11 @@ fn sync_writes_the_configs_once() {
     let version = env!("CARGO_PKG_VERSION");
     assert!(mise.contains(&format!("\"github:gshaw/stet\" = \"{version}\"\n")));
     assert!(!mise.contains("npm:"), "{mise}");
-    let words = std::fs::read_to_string(home.repo().join(".cspell.yaml")).unwrap();
-    assert!(words.ends_with("\nwords: []\n"), "{words}");
     for gone in [
         ".prettierrc.yaml",
         ".prettierignore",
         ".markdownlint-cli2.yaml",
+        ".cspell.yaml",
     ] {
         assert!(!home.repo().join(gone).exists(), "{gone}");
     }
@@ -194,7 +190,8 @@ fn sync_removes_what_an_older_stet_generated() {
     home.write("home/Repo/.prettierignore", "# someone's own\nbuild/\n");
     home.write(
         "home/Repo/.cspell.yaml",
-        &format!("{header}\nversion: \"0.2\"\nignorePaths:\n  - x\n\n# Ours\nwords:\n  - Gerry\n"),
+        "# This repo's words. stet check and editors' spell checkers both read this file.\n\
+         words:\n  - Gerry\n",
     );
     let report = home.stet(&["check", "--rules-only", "--json"]).json();
     let sync_rules: Vec<_> = rules(&report)
@@ -212,16 +209,12 @@ fn sync_removes_what_an_older_stet_generated() {
         .filter(|f| f["action"] == "removed")
         .map(|f| f["path"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(removed, [".prettierrc.yaml"]);
+    assert_eq!(removed, [".prettierrc.yaml", ".cspell.yaml"]);
     assert!(home.repo().join(".prettierignore").exists());
-    let words = std::fs::read_to_string(home.repo().join(".cspell.yaml")).unwrap();
-    assert!(words.starts_with("# This repo's words."), "{words}");
-    assert!(words.ends_with("\n# Ours\nwords:\n  - Gerry\n"), "{words}");
-    assert!(!words.contains("ignorePaths"), "{words}");
 }
 
 #[test]
-fn sync_keeps_the_repo_words_and_tasks() {
+fn sync_keeps_a_cspell_file_the_repo_wrote_and_its_tasks() {
     let home = Home::new();
     home.write(
         "home/Repo/.cspell.yaml",
@@ -271,18 +264,18 @@ fn check_applies_the_house_rules() {
 fn check_runs_the_tools_in_order_and_parses_them() {
     let home = Home::new();
     home.stet(&["sync"]);
-    home.fake("prettier", "Notes/a.md\n", 0);
-    // cspell:ignore curently
     home.fake(
-        "cspell",
-        "Notes/a.md:7:4 - Unknown word (curently) fix: (currently)\n\
-         CSpell: Files checked: 6, Issues found: 1 in 1 file.\n",
-        1,
+        "rumdl.fmt",
+        "Notes/a.md:3:1: [MD004] List marker '*' does not match expected style '-' [fixed]\n\
+         Notes/a.md:5:1: [MD022] Headings should be surrounded by blank lines\n\
+         Notes/front.md:1:1: [MD049] Emphasis should use _ instead of * [fixed]\n\n\
+         Fixed: 2/3 issues in 2 files (1ms)\n",
+        0,
     );
     home.fake(
-        "markdownlint-cli2",
-        "markdownlint-cli2 v0.22.1 (markdownlint v0.40.0)\nLinting: 5 file(s)\n\
-         Notes/a.md:3 error MD022/blanks-around-headings Headings should be surrounded by blank lines [Expected: 1; Actual: 0; Below]\n",
+        "rumdl.check",
+        "Notes/a.md:5:1: [MD022] Headings should be surrounded by blank lines\n\n\
+         Issues: Found 1 issue in 1/5 files (1ms)\n",
         1,
     );
     let out = home.stet(&["check", "--json"]);
@@ -300,32 +293,24 @@ fn check_runs_the_tools_in_order_and_parses_them() {
             .to_string_lossy()
             .starts_with("Repo-")
     );
-    let cspell = dir.join("cspell.yaml").display().to_string();
-    let markdownlint = dir.join("markdownlint-cli2.yaml").display().to_string();
+    let config = dir.join("rumdl.toml").display().to_string();
     assert_eq!(
         home.calls(),
         [
-            "prettier --write --list-different --no-config --prose-wrap preserve **/*.md \
-             !**/node_modules/** !**/Inbox/** !**/.build/** !**/Verbatim/**"
-                .to_string(),
-            format!("cspell lint --no-progress --no-color -c {cspell} ."),
-            format!(
-                "markdownlint-cli2 --config {markdownlint} **/*.md #.git #**/node_modules/** \
-                 #**/Inbox/** #**/.build/** #**/Verbatim/**"
-            ),
+            format!("rumdl fmt --config {config} --no-cache ."),
+            format!("rumdl check --config {config} --no-cache ."),
             "mise run --quiet extra-check".to_string(),
         ]
     );
-    let config = std::fs::read_to_string(&cspell).unwrap();
-    let words = home.repo().join(".cspell.yaml").display().to_string();
-    assert!(
-        config.contains(&format!("import:\n  - \"{words}\"\n")),
-        "{config}"
-    );
-    assert!(config.contains("  - \"Verbatim/**\"\n"), "{config}");
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains("  \"**/Verbatim/**\",\n"), "{text}");
     let report = out.json();
     home.snapshot("check-tools", &report);
-    assert_eq!(report["repos"][0]["formatted"][0], "Notes/a.md");
+    assert_eq!(
+        report["repos"][0]["formatted"],
+        serde_json::json!(["Notes/a.md", "Notes/front.md"])
+    );
+    assert_eq!(report["repos"][0]["tools"][0]["files"], 5);
 }
 
 #[test]
@@ -333,108 +318,91 @@ fn check_only_never_writes() {
     let home = Home::new();
     home.stet(&["sync"]);
     home.fake(
-        "prettier",
-        "Checking formatting...\n[warn] Notes/a.md\n[warn] Code style issues found in the above file. Run Prettier with --write to fix.\n",
+        "rumdl",
+        "Notes/a.md:3:1: [MD004] List marker '*' does not match expected style '-' [*]\n\n\
+         Issues: Found 1 issue in 1/5 files (1ms)\n",
         1,
     );
     let out = home.stet(&["check", "--check-only", "--json"]);
+    let calls = home.calls();
+    assert!(calls[0].starts_with("rumdl check --config "), "{calls:?}");
     assert!(
-        home.calls()[0].starts_with("prettier --check --no-config --prose-wrap preserve **/*.md "),
-        "{:?}",
-        home.calls()
+        !calls.iter().any(|c| c.starts_with("rumdl fmt")),
+        "{calls:?}"
     );
     let report = out.json();
-    let prettier: Vec<_> = report["repos"][0]["findings"]
+    let rumdl: Vec<_> = report["repos"][0]["findings"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|f| f["tool"] == "prettier")
+        .filter(|f| f["tool"] == "rumdl")
         .collect();
-    assert_eq!(prettier.len(), 1);
-    assert_eq!(prettier[0]["file"], "Notes/a.md");
-}
-
-fn installed(home: &Home, tool: &str) -> Option<PathBuf> {
-    let node = home.root.join("home/.cache/stet/node");
-    std::fs::read_dir(&node)
-        .ok()?
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .find(|n| n.starts_with(&format!("{tool}-")))
-        .map(|n| node.join(n))
-}
-
-#[test]
-fn a_tool_installs_from_its_lockfile_then_runs_on_stets_node() {
-    let mut home = Home::new();
-    home.env.retain(|(k, _)| k != "STET_PRETTIER");
-    home.stet(&["sync"]);
-    for (k, v) in &mut home.env {
-        if k == "STET_MISE" {
-            *v = fixtures().join("installer/mise").display().to_string();
-        }
-    }
-    home.stet(&["check", "--check-only"]);
-    let dir = installed(&home, "prettier").unwrap();
-    let lock = std::fs::read_to_string(dir.join("package-lock.json")).unwrap();
-    assert!(lock.contains("\"node_modules/prettier\""));
-    let bin = dir.join("node_modules/.bin/prettier");
-    let calls = home.calls();
+    assert_eq!(rumdl.len(), 1);
+    assert_eq!(rumdl[0]["file"], "Notes/a.md");
+    assert_eq!(rumdl[0]["rule"], "MD004");
     assert_eq!(
-        calls[0],
-        "mise exec node@24.4.1 -- npm ci --ignore-scripts --bin-links --no-audit --no-fund",
-        "{calls:?}"
+        rumdl[0]["message"],
+        "List marker '*' does not match expected style '-'; `stet check` fixes it"
     );
-    let run = format!("mise exec node@24.4.1 -- {} --check ", bin.display());
-    assert!(calls[1].starts_with(&run), "{calls:?}");
 }
 
 #[test]
-fn a_relative_cache_dir_still_runs_the_tools_from_another_folder() {
+fn rumdl_runs_through_mise_at_stets_version() {
     let mut home = Home::new();
-    home.env.retain(|(k, _)| k != "STET_PRETTIER");
-    home.stet(&["sync"]);
-    for (k, v) in &mut home.env {
-        if k == "STET_MISE" {
-            *v = fixtures().join("installer/mise").display().to_string();
-        }
-    }
+    home.env.retain(|(k, _)| k != "STET_RUMDL");
     home.env.push(("STET_CACHE_DIR".into(), "cache".into()));
+    home.stet(&["sync"]);
     home.stet_in(&home.repo().join("Notes"), &["check", "--check-only"]);
-    let bin = home
-        .repo()
-        .join("Notes/cache/node")
+    let config = home.repo().join("Notes/cache/repos");
+    let config = config
         .read_dir()
         .unwrap()
         .next()
         .unwrap()
         .unwrap()
-        .path();
-    let calls = home.calls();
-    assert!(
-        calls[1].starts_with(&format!("mise exec node@24.4.1 -- {}", bin.display())),
-        "{calls:?}"
+        .path()
+        .join("rumdl.toml");
+    assert_eq!(
+        home.calls()[0],
+        format!(
+            "mise exec github:rvben/rumdl@{} -- rumdl check --config {} --no-cache .",
+            stet::generate::RUMDL,
+            config.display()
+        )
     );
 }
 
 #[test]
-fn an_install_with_no_bin_is_never_kept() {
-    let mut home = Home::new();
-    home.env.retain(|(k, _)| k != "STET_PRETTIER");
+fn cspell_settings_warn_and_do_nothing() {
+    let home = Home::new();
+    let config = std::fs::read_to_string(home.repo().join(".stet.toml")).unwrap();
+    home.write(
+        "home/Repo/.stet.toml",
+        &format!(
+            "{config}\n[[ignore]]\npaths = [\"Journal/\"]\ntools = [\"cspell\"]\nreason = \"typos\"\n\n\
+             [[ignore]]\npaths = [\"Drafts/\"]\ntools = [\"prettier\", \"cspell\"]\nreason = \"site\"\n\n\
+             [[cspell.ignore_regexps]]\npattern = \"/x/\"\nreason = \"y\"\n"
+        ),
+    );
     home.stet(&["sync"]);
-    let report = home.stet(&["check", "--check-only", "--json"]).json();
-    let run = report["repos"][0]["findings"]
+    let report = home.stet(&["check", "--json"]).json();
+    let retired: Vec<_> = report["repos"][0]["findings"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|f| f["tool"] == "prettier")
-        .unwrap()
-        .clone();
-    assert_eq!(run["rule"], "run", "{run}");
-    assert!(installed(&home, "prettier").is_none());
-    let leftovers = std::fs::read_dir(home.root.join("home/.cache/stet/node"))
-        .unwrap()
-        .count();
-    assert_eq!(leftovers, 0);
+        .filter(|f| f["rule"] == "retired-config")
+        .map(|f| f["message"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(retired.len(), 2, "{retired:?}");
+    assert!(
+        retired.iter().any(|m| m.contains("Journal/")),
+        "{retired:?}"
+    );
+    let dir = home.root.join("home/.cache/stet/repos");
+    let dir = dir.read_dir().unwrap().next().unwrap().unwrap().path();
+    let text = std::fs::read_to_string(dir.join("rumdl.toml")).unwrap();
+    assert!(text.contains("\"**/Drafts/**\""), "{text}");
+    assert!(!text.contains("Journal"), "{text}");
 }
 
 #[test]
@@ -513,7 +481,6 @@ fn a_code_repo_keeps_its_mise_and_ci_and_pins_by_hand() {
         "home/Repo/.stet.toml",
         &format!("kind = \"code\"\n{config}"),
     );
-    home.write("home/Repo/.cspell.yml", "words: []\n");
     home.write(
         "home/Repo/mise.toml",
         "[tools]\nhk = \"1.0.0\"\n\n[tasks.extra-check]\nrun = \"true\"\n",
@@ -523,11 +490,6 @@ fn a_code_repo_keeps_its_mise_and_ci_and_pins_by_hand() {
     assert!(!home.repo().join(".github").exists());
     assert!(home.repo().join("hk.pkl").exists());
     let report = home.stet(&["check", "--rules-only", "--json"]).json();
-    let found = rules(&report);
-    assert!(
-        found.contains(&"config-sync .cspell.yml: error".to_string()),
-        "{found:?}"
-    );
     let pins: Vec<_> = report["repos"][0]["findings"]
         .as_array()
         .unwrap()
@@ -551,7 +513,6 @@ fn a_code_repo_keeps_its_mise_and_ci_and_pins_by_hand() {
             stet::generate::HK
         ),
     );
-    std::fs::remove_file(home.repo().join(".cspell.yml")).unwrap();
     let report = home.stet(&["check", "--rules-only", "--json"]).json();
     assert!(
         !rules(&report).iter().any(|r| r.starts_with("config-sync")),
@@ -669,9 +630,7 @@ fn help_topics_print() {
 fn doctor_reports_each_part() {
     let home = Home::new();
     home.stet(&["sync"]);
-    for tool in ["node", "prettier", "cspell", "markdownlint-cli2"] {
-        home.fake(tool, &format!("{tool} 1.0.0\n"), 0);
-    }
+    home.fake("rumdl", "rumdl 1.0.0\n", 0);
     let out = home.stet(&["doctor", "--json"]);
     assert_eq!(out.status, 0, "{}", out.stdout);
     home.snapshot("doctor-no-config", &out.json());

@@ -66,6 +66,6 @@ expression: value
       "warnings": 1
     }
   ],
-  "schema": 1,
+  "schema": 2,
   "warnings": 1
 }

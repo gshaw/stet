@@ -1,5 +1,5 @@
-//! `stet check`: configs in sync, then Prettier, cspell, markdownlint and the repo's own
-//! check tasks one after another, then the house rules.
+//! `stet check`: configs in sync, then rumdl and the repo's own check tasks one after
+//! another, then the house rules.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -14,9 +14,9 @@ use crate::tools::Tools;
 
 #[derive(Debug, Clone)]
 pub struct Options {
-    /// Let Prettier rewrite files. Off, it only checks, as CI does.
+    /// Let rumdl fix files. Off, it only checks, as CI does.
     pub write: bool,
-    /// Run the Node tools and the repo's tasks. Off, only the config and house rules.
+    /// Run rumdl and the repo's tasks. Off, only the config and house rules.
     pub tools: bool,
     /// Keep only findings in these repo-relative files (`--files`). Findings with no file,
     /// like a tool that failed to run, and config drift are always kept. Empty, nothing
@@ -92,15 +92,6 @@ pub fn check(repo: &Repo, tools: &Tools, options: &Options) -> RepoCheck {
                     .into(),
             }
         }))
-        .chain(sync::other_cspell(repo).into_iter().map(|path| Finding {
-            file: Some(path.into()),
-            line: None,
-            column: None,
-            tool: "stet".into(),
-            rule: "config-sync".into(),
-            severity: Severity::Error,
-            message: "stet reads only .cspell.yaml; move its settings and words there".into(),
-        }))
         .chain(sync::pins(repo).into_iter().map(|(file, message)| Finding {
             file: Some(file),
             line: None,
@@ -110,15 +101,20 @@ pub fn check(repo: &Repo, tools: &Tools, options: &Options) -> RepoCheck {
             severity: Severity::Error,
             message,
         }))
+        .chain(sync::retired(repo).into_iter().map(|message| Finding {
+            file: Some(crate::config::REPO_FILE.into()),
+            line: None,
+            column: None,
+            tool: "stet".into(),
+            rule: "retired-config".into(),
+            severity: Severity::Warning,
+            message,
+        }))
         .collect();
     let mut runs = vec![];
     let mut formatted = vec![];
     if options.tools {
-        let mut outcomes = vec![
-            tools.prettier(repo, options.write),
-            tools.cspell(repo),
-            tools.markdownlint(repo),
-        ];
+        let mut outcomes = vec![tools.rumdl(repo, options.write)];
         for task in &repo.config.mise.check_tasks {
             outcomes.push(tools.task(&repo.root, task));
         }

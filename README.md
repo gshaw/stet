@@ -17,9 +17,9 @@ A repo pins stet in `.mise.toml`, and mise installs it from the GitHub releases:
 "github:gshaw/stet" = "0.1.0"
 ```
 
-stet brings its own Prettier, cspell and markdownlint-cli2: it installs each once, with
-`npm ci` from a lockfile built into stet, and runs it on mise's Node, for every repo. A repo
-pins nothing else for its Markdown.
+stet brings its own Markdown formatter and linter, [rumdl](https://rumdl.dev): one binary
+that mise installs once, at the version stet pins, for every repo. No Node. A repo pins
+nothing else for its Markdown.
 
 For Gerry's own build, `mise run publish` checks, tests, builds, signs and installs
 `~/.local/bin/stet`. It signs with the certificate in `ROTA_SIGN_IDENTITY`, rota's, set
@@ -29,13 +29,13 @@ once per Mac with `mise set -g`; without it, stet installs unsigned with a warni
 
 ```sh
 mise run check            # in a knowledge repo: runs stet check
-stet check                # the same: format, spell-check, lint, house rules
+stet check                # the same: format, lint, house rules
 stet check --check-only   # change nothing, as CI does
 stet check --warnings     # list the warnings too, not just the count
 stet check --all          # every repo in ~/.config/stet/config.toml
 stet check --check-only --files a.md b.md   # only findings in these, as a code repo's hook does
 stet sync                 # rewrite .mise.toml, hk.pkl and CI from .stet.toml
-stet doctor               # mise, Node and the tools run; every repo is in sync
+stet doctor               # mise and rumdl run; every repo is in sync
 ```
 
 Each repo's `.stet.toml` holds only what it does differently; `stet help config` has every
@@ -100,7 +100,7 @@ prints the new file's path and never commits, pushes or deploys: Gerry reads it 
 
 `mise run test`, `mise run check` (format and lint everything: stet, rustfmt, clippy),
 `mise run lint` (the same, check-only), and `mise run snapshots` to review changed
-snapshots. stet checks its own docs and spelling: the hook runs the released stet pinned in
+snapshots. stet checks its own docs: the hook runs the released stet pinned in
 `mise.toml`, then rustfmt and clippy, on the staged files. CI runs those on the whole repo,
 plus the tests. To release, bump `version` in
 `Cargo.toml` and merge, then run `mise run release` from main: it pushes the matching tag

@@ -42,18 +42,16 @@ pub fn doctor(global: &Global, tools: &Tools) -> DoctorReport {
         ),
     }
 
-    // The tools run at stet's own versions in any folder; a repo will do to see they run.
+    // rumdl runs at stet's own version in any folder; a repo will do to see it runs.
     let probe = global
         .repos
         .iter()
         .find(|r| r.is_dir())
         .cloned()
         .unwrap_or_else(|| global.home.clone());
-    for tool in ["node", "prettier", "cspell", "markdownlint-cli2"] {
-        match tools.version(tool, &probe) {
-            Ok(version) => add(tool, CheckStatus::Ok, version),
-            Err(e) => add(tool, CheckStatus::Error, e),
-        }
+    match tools.version(&probe) {
+        Ok(version) => add("rumdl", CheckStatus::Ok, version),
+        Err(e) => add("rumdl", CheckStatus::Error, e),
     }
 
     for path in &global.repos {

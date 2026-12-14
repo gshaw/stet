@@ -9,5 +9,5 @@ expression: value
     "line 5: looks like a GitHub token",
     "line 5: looks like a password or key"
   ],
-  "schema": 1
+  "schema": 2
 }

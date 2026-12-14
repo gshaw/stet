@@ -4,7 +4,6 @@ expression: value
 ---
 {
   "created": [
-    ".cspell.yaml",
     ".git/",
     ".github/workflows/static-analysis.yml",
     ".gitignore",
@@ -25,5 +24,5 @@ expression: value
     "Import the first content as its first domain, commit to main and push."
   ],
   "path": "[ROOT]/home/Music",
-  "schema": 1
+  "schema": 2
 }

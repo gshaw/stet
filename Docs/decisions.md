@@ -5,6 +5,49 @@ decisions here. [design.md](design.md) describes how stet works now. The idea's 
 before the repo is the Workshop note
 [`Ideas/2026/stet.md`](https://github.com/gshaw/Workshop/blob/main/Ideas/2026/stet.md).
 
+## 2026-12-14 · rumdl replaces Prettier and markdownlint, and stet stops spell-checking
+
+Gerry wants no Node dependency trees under stet. Earlier the same day fastq@1.20.4 broke
+every sarduty CI run through markdownlint-cli2's dependencies, and the lockfiles above
+fixed that by pinning the whole tree. This removes the trees instead. stet 0.3.0, JSON
+schema 2.
+
+- **rumdl 0.4.2 formats and lints.** One Rust binary, MIT, run as
+  `mise exec github:rvben/rumdl@0.4.2 -- rumdl` the way Node was: mise installs it once
+  from its GitHub release, and it has no dependencies to resolve at install time. `stet
+check` runs `rumdl fmt`, then `rumdl check`; `--check-only` runs only `check`. Its config
+  sets the styles Prettier wrote and keeps line breaks as written.
+- **Measured on every repo, check-only.** The six knowledge repos and the nine code repos
+  with a `.stet.toml` gave no findings except MD030 in three files: `1.  text` with two
+  spaces after the number, which Prettier kept and rumdl makes `1. text` (Health's two
+  interview notes, bunter's `priv/prompts/rebase.md`). Only the marker changes. The
+  earlier Workshop note (`Tooling/markdown-linters.md`) found `rumdl fmt` changed nothing
+  in Workshop or Life.
+- **rumdl reads a file or two fewer per repo:** `CLAUDE.md` symlinks, which point at
+  `AGENTS.md` and so are read anyway, and Health's `.claude/skills/inbox/SKILL.md`, a
+  tracked file under a folder Gerry's global `~/.gitignore` lists. rumdl honours the global
+  ignore; markdownlint read only the repo's. Accepted: the house rules still read it.
+- **MD057 is off.** rumdl's relative-link rule duplicates stet's `link`, which knows that
+  sibling-repo links are skipped in CI.
+- **No spell check.** Measured since 2026-09-01: 174 commits across the five repos edited
+  word lists, and none fixed a typo. Agents write the notes now and don't misspell; the
+  lists were the cost of cspell, not its catch. Gerry's own typing in Inbox notes goes
+  unchecked, which he accepted. codebook and harper, the Rust spell checkers, would have
+  needed about 600 new words across three repos (Workshop's `Tooling/markdown-linters.md`).
+- **`.cspell.yaml` goes.** `stet sync` removes a `.cspell.yaml` that starts as stet made it
+  (`# This repo's words.`) or with stet's header; one a repo wrote itself stays. A
+  `[cspell]` table or an ignore entry only for `cspell` is a `retired-config` warning, not
+  an error, so no repo breaks on the release. `prettier` and `markdownlint` still work as
+  tool names in `.stet.toml` and mean `rumdl`. An ignore for only one of them now skips
+  both formatting and linting: Life's `Books/REVIEWS.md`, a verbatim mirror, is no longer
+  formatted, which suits it.
+- **Schema 2,** because `tool` and `tools` name `rumdl` where they named `prettier`,
+  `cspell` and `markdownlint`, and doctor checks `rumdl` where it checked Node and the three
+  tools. The lockfiles and `node/` are gone.
+
+Ruled out: running rumdl as a library crate. It would skip mise, but its API is mostly
+internal, and stet would have to redo its file walking and config.
+
 ## 2026-12-14 · Each Node tool installs from a lockfile
 
 stet pinned only the top package of each tool (`npm:markdownlint-cli2@0.22.1` through
