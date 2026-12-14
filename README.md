@@ -17,8 +17,8 @@ A repo pins stet in `.mise.toml`, and mise installs it from the GitHub releases:
 "github:gshaw/stet" = "0.1.0"
 ```
 
-stet brings its own Prettier, cspell and markdownlint-cli2: it runs them through
-`mise exec` at the versions it pins, so mise installs each once for every repo. A repo
+stet brings its own Prettier, cspell and markdownlint-cli2: it installs each once, with
+`npm ci` from a lockfile built into stet, and runs it on mise's Node, for every repo. A repo
 pins nothing else for its Markdown.
 
 For Gerry's own build, `mise run publish` checks, tests, builds, signs and installs

@@ -354,6 +354,89 @@ fn check_only_never_writes() {
     assert_eq!(prettier[0]["file"], "Notes/a.md");
 }
 
+fn installed(home: &Home, tool: &str) -> Option<PathBuf> {
+    let node = home.root.join("home/.cache/stet/node");
+    std::fs::read_dir(&node)
+        .ok()?
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .find(|n| n.starts_with(&format!("{tool}-")))
+        .map(|n| node.join(n))
+}
+
+#[test]
+fn a_tool_installs_from_its_lockfile_then_runs_on_stets_node() {
+    let mut home = Home::new();
+    home.env.retain(|(k, _)| k != "STET_PRETTIER");
+    home.stet(&["sync"]);
+    for (k, v) in &mut home.env {
+        if k == "STET_MISE" {
+            *v = fixtures().join("installer/mise").display().to_string();
+        }
+    }
+    home.stet(&["check", "--check-only"]);
+    let dir = installed(&home, "prettier").unwrap();
+    let lock = std::fs::read_to_string(dir.join("package-lock.json")).unwrap();
+    assert!(lock.contains("\"node_modules/prettier\""));
+    let bin = dir.join("node_modules/.bin/prettier");
+    let calls = home.calls();
+    assert_eq!(
+        calls[0],
+        "mise exec node@24.4.1 -- npm ci --ignore-scripts --bin-links --no-audit --no-fund",
+        "{calls:?}"
+    );
+    let run = format!("mise exec node@24.4.1 -- {} --check ", bin.display());
+    assert!(calls[1].starts_with(&run), "{calls:?}");
+}
+
+#[test]
+fn a_relative_cache_dir_still_runs_the_tools_from_another_folder() {
+    let mut home = Home::new();
+    home.env.retain(|(k, _)| k != "STET_PRETTIER");
+    home.stet(&["sync"]);
+    for (k, v) in &mut home.env {
+        if k == "STET_MISE" {
+            *v = fixtures().join("installer/mise").display().to_string();
+        }
+    }
+    home.env.push(("STET_CACHE_DIR".into(), "cache".into()));
+    home.stet_in(&home.repo().join("Notes"), &["check", "--check-only"]);
+    let bin = home
+        .repo()
+        .join("Notes/cache/node")
+        .read_dir()
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let calls = home.calls();
+    assert!(
+        calls[1].starts_with(&format!("mise exec node@24.4.1 -- {}", bin.display())),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn an_install_with_no_bin_is_never_kept() {
+    let mut home = Home::new();
+    home.env.retain(|(k, _)| k != "STET_PRETTIER");
+    home.stet(&["sync"]);
+    let report = home.stet(&["check", "--check-only", "--json"]).json();
+    let run = report["repos"][0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["tool"] == "prettier")
+        .unwrap()
+        .clone();
+    assert_eq!(run["rule"], "run", "{run}");
+    assert!(installed(&home, "prettier").is_none());
+    let leftovers = std::fs::read_dir(home.root.join("home/.cache/stet/node"))
+        .unwrap()
+        .count();
+    assert_eq!(leftovers, 0);
+}
+
 #[test]
 fn check_files_keeps_only_their_findings() {
     let home = Home::new();

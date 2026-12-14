@@ -36,6 +36,35 @@ pub const PRETTIER: &str = "3.8.3";
 pub const MARKDOWNLINT: &str = "0.22.1";
 pub const HK: &str = "2.12.0";
 
+/// Every dependency is locked, so one changes only when a stet release changes its lock.
+pub struct NodeTool {
+    pub name: &'static str,
+    pub version: &'static str,
+    pub package_json: &'static str,
+    pub package_lock: &'static str,
+}
+
+macro_rules! node_tool {
+    ($name:literal, $version:expr) => {
+        NodeTool {
+            name: $name,
+            version: $version,
+            package_json: include_str!(concat!("../node/", $name, "/package.json")),
+            package_lock: include_str!(concat!("../node/", $name, "/package-lock.json")),
+        }
+    };
+}
+
+pub const NODE_TOOLS: [NodeTool; 3] = [
+    node_tool!("prettier", PRETTIER),
+    node_tool!("cspell", CSPELL),
+    node_tool!("markdownlint-cli2", MARKDOWNLINT),
+];
+
+pub fn node_tool(name: &str) -> Option<&'static NodeTool> {
+    NODE_TOOLS.iter().find(|t| t.name == name)
+}
+
 /// Files an older stet generated into each repo. Now they're written to the cache, so
 /// `stet sync` removes them, but only a copy that starts with [`HEADER`].
 pub const LEGACY: [&str; 3] = [
@@ -412,6 +441,37 @@ pub fn cspell_config(config: &RepoConfig, root: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_node_package_is_locked() {
+        for tool in &NODE_TOOLS {
+            let json: serde_json::Value = serde_json::from_str(tool.package_json).unwrap();
+            assert_eq!(
+                json["dependencies"][tool.name], tool.version,
+                "{}",
+                tool.name
+            );
+            let lock: serde_json::Value = serde_json::from_str(tool.package_lock).unwrap();
+            let packages = lock["packages"].as_object().unwrap();
+            let top = &packages[&format!("node_modules/{}", tool.name)];
+            assert_eq!(top["version"], tool.version, "{}", tool.name);
+            for (path, package) in packages.iter().filter(|(p, _)| !p.is_empty()) {
+                for key in ["version", "resolved", "integrity"] {
+                    assert!(
+                        package[key].is_string(),
+                        "{}: {path} has no {key}",
+                        tool.name
+                    );
+                }
+                if path.ends_with("node_modules/fastq") {
+                    assert_ne!(
+                        package["version"], "1.20.4",
+                        "fastq 1.20.4 has no provenance"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn words_keep_their_comment() {

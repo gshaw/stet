@@ -5,6 +5,33 @@ decisions here. [design.md](design.md) describes how stet works now. The idea's 
 before the repo is the Workshop note
 [`Ideas/2026/stet.md`](https://github.com/gshaw/Workshop/blob/main/Ideas/2026/stet.md).
 
+## 2026-12-14 · Each Node tool installs from a lockfile
+
+stet pinned only the top package of each tool (`npm:markdownlint-cli2@0.22.1` through
+`mise exec`), so every new install resolved the dependencies fresh. On 2026-12-14 fresh CI
+runners picked up fastq@1.20.4 (through globby), published by hand that day with no
+provenance where 1.20.0 to 1.20.3 had it, and mise 2026.12.7's `no-downgrade` trust policy
+refused it. Every sarduty CI run failed. The tarball matches fastq's git tag, but Gerry's
+concern is the principle: no dependency should change without him asking.
+
+Gerry's call: stet locks the whole tree of each tool.
+
+- **One lock per tool,** `node/<tool>/package.json` and `package-lock.json`, built into the
+  binary: an exact version and integrity hash for every package. It was resolved with
+  `npm install --package-lock-only --before=2026-12-14`, which holds fastq at 1.20.3.
+  markdownlint-cli2 0.22.1, cspell 10.4.0 and Prettier 3.8.3 stay as they were.
+- **`npm ci --ignore-scripts` on mise's Node,** into
+  `<cache>/node/<tool>-<hash of the lock>/`, once. None of the three needs its scripts.
+  mise now installs only Node, so its npm trust policy no longer applies; npm checks each
+  package against the lock's hash, and `npm audit signatures` passed on all three trees.
+- **A temp folder, then a rename,** as the configs do, so a hook and a full check
+  installing at once never run half a tree.
+- **To change a dependency,** edit the lock in a PR, where the diff shows it.
+
+Ruled out: excluding fastq@1.20.4 from the trust policy (fixes today, leaves every later
+install unpinned); `npm.shell_out=true` (skips the check); pinning mise 2026.12.6 in CI
+(installs the same unchecked fastq); waiting for a republish.
+
 ## 2026-12-10 · `mise run release` tags and releases stet
 
 Bunter's ship and deploy skills run the task a repo's AGENTS.md names in "Bunter deploys

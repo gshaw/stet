@@ -1,0 +1,7 @@
+{
+  "name": "stet-markdownlint-cli2",
+  "private": true,
+  "dependencies": {
+    "markdownlint-cli2": "0.22.1"
+  }
+}

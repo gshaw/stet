@@ -1,0 +1,11 @@
+#!/bin/sh
+# The fake mise, but `npm ci` also makes each tool's bin, as a real install would.
+name=$(basename "$0")
+echo "$name $*" >> "$FAKE_LOG"
+case "$*" in
+*" -- npm ci "*)
+  mkdir -p node_modules/.bin
+  for tool in prettier cspell markdownlint-cli2; do touch "node_modules/.bin/$tool"; done
+  ;;
+esac
+exit 0
